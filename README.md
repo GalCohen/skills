@@ -45,6 +45,12 @@ npx skills add https://github.com/GalCohen/skills
 
 ## Routines, Automations, and Loops
 
+### Bug Hunt
+
+- Invoke directly with `bug-hunt [area]` or from a scheduled maintenance routine, at whatever cadence the project wants.
+- Searches for defects that tests miss, focusing on handoffs between components. Each run works through prioritized stages: carried candidates, recent changes, one rotating technique, then seam × lens cycling. Parallel sub-agents do the hunting, and a skeptic sub-agent tries to refute every candidate.
+- Files bugs only, up to three per run, each with a confidence level and enough evidence for a fixer agent to act on. It keeps a project map and run ledger in the project's own issue tracker, and never files security findings publicly.
+
 ### Increase Unit Test Coverage
 
 - Invoke directly with `increase-unit-test-coverage` or from a scheduled maintenance routine.
