@@ -1,6 +1,6 @@
 ---
 name: bug-hunt
-description: "Search a codebase for real defects that its tests miss and file up to three of them to the project's issue tracker, keeping a project map and run ledger there between runs. Use only when explicitly invoked or by a scheduled maintenance routine. Files bugs only; does not fix them."
+description: "Search a codebase for real defects and file up to three of them, keeping a project map and run ledger there between runs. Use only when explicitly invoked or by a scheduled maintenance routine. Files bugs only; does not fix them."
 disable-model-invocation: true
 license: Internal
 metadata:
@@ -16,16 +16,15 @@ contract. Undirected reading rarely finds them, so every run asks a narrow quest
 through this lens, or this technique against this critical path.
 
 The only output is filed issues and a ledger entry. Never fix bugs, keep tests or open pull
-requests. Probes are throwaway evidence.
+requests.
 
 ## Ground rules
 
-- File at most three issues per run, unless the invocation sets another cap.
+- File at most three issues per run, unless the invocation sets another cap, or the circumstances demand otherwise.
 - A run that only read code has not looked. It may not report "nothing found" without executed
   probes (section 5).
-- Never file security vulnerabilities publicly (section 7).
 - Work the way the project's tracker works: use its existing types, labels and conventions, and
-  create no new ones.
+  create no new ones. Ask for guidance if unsure.
 - If the invocation names an area, stay inside it. If it names an assignee, assign issues to them.
 
 ## 1. Orient
@@ -37,9 +36,7 @@ and report: a run that cannot file has nothing to deliver.
 ## 2. Ledger
 
 The ledger is the hunt's memory across runs. It holds the project map and one entry per run.
-Build it in whatever form suits the tracker and the project's habits. It must be reliably findable
-by the next run, editable by the owner, cheap to read (recent entries in full, older ones
-skimmed) and quiet for the team. Search for an existing ledger before creating one. If the
+Build it in whatever form suits the tracker and the project's practices. Search for an existing ledger before creating one. If the
 tracker offers no sensible home for it, report that and stop.
 
 ## 3. Map
