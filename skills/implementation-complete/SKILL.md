@@ -3,7 +3,7 @@ name: implementation-complete
 description: Mandatory completion gate for software work. ALWAYS invoke before declaring code done, validated, ready for review or the next phase, and whenever verifying, finishing, or finalizing a coding task. If task-relevant uncommitted changes lack fresh-eyes review, invoke code-review-changes once, then validate settled code. Do not use for research, diagnosis, planning, or no-change review tasks.
 license: Internal
 metadata:
-  version: "2.1"
+  version: "2.2"
   category: quality
 ---
 
@@ -30,7 +30,7 @@ Record checks that are inapplicable, unavailable, prohibitively environment-depe
 
 ## 1. Fresh-eyes review precondition
 
-If the task-relevant uncommitted changes have not been reviewed in this task, invoke `code-review-changes` now and follow it through both reports, triage, and accepted fixes. Resume at section 2 when it returns.
+If the task-relevant uncommitted changes have not been reviewed in this task, invoke `code-review-changes` now and follow it through all required reports, triage, and accepted fixes. Resume at section 2 when it returns.
 
 If the task's only changes are already committed and were not reviewed before commit, do not treat a clean working tree as proof that review happened. `code-review-changes` intentionally does not review committed ranges, branches, or existing PRs. Use the repository's committed-range or PR review workflow when one is available; otherwise record that fresh-eyes review was not performed and do not call this precondition satisfied.
 
