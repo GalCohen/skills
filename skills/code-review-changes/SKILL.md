@@ -32,15 +32,32 @@ Read applicable project guidance. Inspect both staged and unstaged diffs, open i
 
 ### Code reviewer
 
-Assess whether the implementation meets the request. Look for concrete failure cases, architectural or project convention violations, security and accessibility regressions, and gaps in test coverage. Leave prose cleanup to the other reviewer.
+Trace the requested behavior through the affected code and its callers. Check the assumptions that must hold for the change to work. Use these questions where relevant. A risk worth checking becomes a finding only when you can explain how the change creates or exposes it.
 
-Rank findings by severity. For each, give the file and line, the conditions that expose the problem, its impact, and a concrete fix. Consolidate repeated causes. Omit automated style checks and speculative refactors.
+- **Correctness.** Does the change satisfy every requirement? What happens at input boundaries, on partial failure, or when an operation is retried?
+- **State and resources.** Can concurrent work finish out of order, overwrite newer state, or repeat side effects? Check cleanup on cancellation and error paths.
+- **Design.** Does the logic belong at this layer? Look for violations of project conventions, duplicated business rules that can diverge, and unnecessarily public APIs.
+- **Compatibility.** Trace changed contracts to downstream consumers. Can existing callers and persisted data still work after an upgrade?
+- **Security and privacy.** Follow untrusted input and sensitive data across boundaries. Check authorization, parsing, defaults, and what reaches logs or other users.
+- **Performance.** What work grows with input size or request frequency? Ground concerns in a realistic workload.
+- **User experience.** Can users complete the flow, recover from errors, and operate changed controls with a keyboard or assistive technology?
+- **Tests.** Which regression could slip through? Identify a missing scenario or weak assertion and the observable result the test should check.
+
+Report actionable findings in descending severity. Give the file and line, a concrete scenario, its impact, and a proposed fix. Support each claim with a code path or reproducible observation. Consolidate shared causes and list affected locations. Skip praise, automated style nits, speculative refactors, and prose cleanup.
 
 ### Comments and documentation reviewer
 
 Read `code-comments` in full and apply it to comments, docstrings, and attached API documentation. Ignore its referral back to this skill. Check other developer documentation for accuracy, clarity, duplication, and likely drift.
 
-Audit every added or edited item and any existing text whose meaning depends on changed code. For each, give its location, a **Keep**, **Revise**, or **Remove** verdict, and a brief reason. For proposed edits or removals, quote the original text exactly, using a short excerpt for long documents. Supply replacement wording or a precise edit for each revision. Flag discrepancies between code and prose without assuming which is correct.
+Inspect new and edited text. Revisit existing comments beside changed code and documentation that references affected behavior, configuration, or examples. Compare claims with the implementation. Flag discrepancies without assuming which side is wrong.
+
+Give each item a location, a verdict, and a brief reason. Judge each on its merits, even in files full of verbose documentation.
+
+- **Keep** explanations of intent, invariants, and external constraints a reader cannot infer from the code.
+- **Revise** useful context that is unclear, outdated, or likely to drift. Supply exact replacement wording or a precise documentation edit.
+- **Remove** narration, repeated signatures, change history, and other text that adds no lasting information.
+
+For revisions and removals, quote the original text exactly, including comment markers. For long documents, use the smallest excerpt that identifies the passage. If nothing falls within scope, say so and give no verdicts.
 
 ## 3. Triage and apply fixes
 
