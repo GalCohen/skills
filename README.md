@@ -21,7 +21,7 @@ npx skills add https://github.com/GalCohen/skills
 ### Test Writing
 
 - Invoke automatically when writing, maintaining, debugging, or reviewing automated tests.
-- Covers deterministic setup, helper reuse, meaningful assertions, and how to flag suspected bugs before pinning behavior.
+- Explains how to write reliable tests by controlling time and randomness, isolating shared state, and choosing assertions that catch regressions and survive refactors.
 
 ### Implementation Complete
 

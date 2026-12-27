@@ -28,7 +28,7 @@ metadata:
 ## Make assertions count
 
 - **No tautologies.** Use an independent example or invariant. Repeating production logic or checking a stub against itself proves little.
-- **No change detectors.** Avoid pinning implementation details, incidental ordering, or oversized snapshots. One charge across retries matters. Internal lookup count rarely does.
+- **No change detectors.** Avoid pinning implementation details, incidental ordering, or oversized snapshots. When a payment is retried, verify the customer is charged only once. Leave the number of database queries unspecified.
 - **No vacuous tests.** Ensure the intended case runs and assertions can fail. Watch for empty collections, skipped branches, and unawaited work.
 - Expect a specific failure from the action. Keep setup outside that assertion. Check relevant side effects, including that rejected writes leave state intact.
 

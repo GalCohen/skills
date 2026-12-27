@@ -2,6 +2,7 @@
 name: implementation-complete
 description: Mandatory completion gate for software work. ALWAYS invoke before declaring code done, validated, ready for review or the next phase, and whenever verifying, finishing, or finalizing a coding task. If task-relevant uncommitted changes lack fresh-eyes review, invoke code-review-changes once, then validate settled code. Do not use for research, diagnosis, planning, or no-change review tasks.
 license: Internal
+compatibility: Requires `code-review-changes` and its dependencies, `code-comments` and `test-writing`.
 metadata:
   version: "2.2"
   category: quality
