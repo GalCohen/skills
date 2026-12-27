@@ -2,35 +2,34 @@
 name: code-review-changes
 description: Review task-relevant uncommitted changes when asked to check the current diff or once implementation is working, before final validation, commit, or PR creation. Triage findings and apply accepted fixes. Skip active iteration, trivial diffs, and reviews of commits, branches, or existing PRs.
 license: Internal
-compatibility: Requires the `code-comments` skill for the comment and documentation review.
 metadata:
-  version: "1.4"
+  version: "1.5"
   category: quality
 ---
 
 # Code Review Changes
 
-Get two independent reviews of the same changes. You own the decision to act on each finding.
+Get three independent reviews of the same changes. You own the decision to act on each finding.
 
 ## 1. Establish scope
 
-Check the conversation or handoff for a completed review. A review is complete only after both reports have been read and triaged. Leftover reports and timestamps cannot establish this. If history is unclear and a nontrivial uncommitted task diff remains, review it once.
+Check the conversation or handoff for a completed review. A review is complete only after all three reports have been read and triaged. Leftover reports and timestamps cannot establish this. If history is unclear and a nontrivial uncommitted task diff remains, review it once.
 
 If review is complete, return unless the user explicitly requests another pass or the implementation has materially changed. Review and validation fixes do not restart review.
 
 Inspect the working tree. Identify the requested behavior, task-relevant staged, unstaged, and untracked changes, and any exclusions. Protect unrelated user changes, including those within edited files.
 
-## 2. Start both reviews
+## 2. Start three parallel reviews
 
-Create a unique directory for this run in the system temporary directory. Assign separate absolute paths for `code.md` and `comments.md`. Give each reviewer the requested behavior, scope, exclusions, assigned path, shared instructions, and their brief below.
+Create a unique directory for this run in the system temporary directory. Give each reviewer the requested behavior, scope, exclusions, shared instructions, their brief below, and the absolute path to their report.
 
-Launch both reviewers in parallel before waiting for either. If delegation is unavailable, perform two separate passes yourself and disclose that limitation. Keep the same reporting requirements.
+Launch one agent per brief in parallel before waiting for any results. If delegation is unavailable, perform three separate passes yourself and disclose that limitation. Keep the same reporting requirements.
 
 ### Shared instructions
 
 Read applicable project guidance. Inspect both staged and unstaged diffs, open in-scope untracked files directly, and read affected files in full. Respect the exclusions. Write only your assigned Markdown report and return its path with a brief summary. State what you inspected and flag anything you could not assess. Explicitly report when there are no findings.
 
-### Code reviewer
+### Code reviewer (`code.md`)
 
 Trace the requested behavior through the affected code and its callers. Check the assumptions that must hold for the change to work. Use these questions where relevant. A risk worth checking becomes a finding only when you can explain how the change creates or exposes it.
 
@@ -41,11 +40,10 @@ Trace the requested behavior through the affected code and its callers. Check th
 - **Security and privacy.** Follow untrusted input and sensitive data across boundaries. Check authorization, parsing, defaults, and what reaches logs or other users.
 - **Performance.** What work grows with input size or request frequency? Ground concerns in a realistic workload.
 - **User experience.** Can users complete the flow, recover from errors, and operate changed controls with a keyboard or assistive technology?
-- **Tests.** Which regression could slip through? Identify a missing scenario or weak assertion and the observable result the test should check.
 
 Report actionable findings in descending severity. Give the file and line, a concrete scenario, its impact, and a proposed fix. Support each claim with a code path or reproducible observation. Consolidate shared causes and list affected locations. Skip praise, automated style nits, speculative refactors, and prose cleanup.
 
-### Comments and documentation reviewer
+### Comments and documentation reviewer (`comments.md`)
 
 Read `code-comments` in full and apply it to comments, docstrings, and attached API documentation. Ignore its referral back to this skill. Check other developer documentation for accuracy, clarity, duplication, and likely drift.
 
@@ -59,13 +57,17 @@ Give each item a location, a verdict, and a brief reason. Judge each on its meri
 
 For revisions and removals, quote the original text exactly, including comment markers. For long documents, use the smallest excerpt that identifies the passage. If nothing falls within scope, say so and give no verdicts.
 
+### Test reviewer (`tests.md`)
+
+Read `test-writing` in full and apply it to changed tests and existing coverage of the affected behavior. Check for coverage gaps even when no tests changed. Use the code reviewer's reporting format.
+
 ## 3. Triage and apply fixes
 
-Wait for both reviewers and read both current reports in full. If a report is missing, empty, or incomplete, retry that reviewer once. If it still fails, triage the available findings and report the review as incomplete.
+Wait for all three reviewers and read their current reports in full. If a report is missing, empty, or incomplete, retry that reviewer once. If it still fails, triage the available findings and report the review as incomplete.
 
 Check each finding against the user's intent and current diff. **Address** valid in-scope issues, **defer** valid out-of-scope issues with a follow-up, or **dismiss** inapplicable findings with a reason. For review-only requests, recommend fixes without editing files. Otherwise, apply routine accepted fixes directly. Ask before making consequential decisions beyond your authority.
 
-Apply code fixes first. Then locate and reassess each documentation verdict against the updated implementation. Preserve explanations of non-obvious constraints.
+Apply code fixes first. Reassess test findings and documentation verdicts against the updated implementation before editing tests or documentation. Preserve explanations of non-obvious constraints.
 
 ## 4. Verify and hand off
 
