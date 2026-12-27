@@ -2,7 +2,6 @@
 name: code-review-changes
 description: Review task-relevant uncommitted changes when asked to check the current diff or once implementation is working, before final validation, commit, or PR creation. Triage findings and apply accepted fixes. Skip active iteration, trivial diffs, and reviews of commits, branches, or existing PRs.
 license: Internal
-compatibility: Requires `code-comments` for comment and documentation review and `test-writing` for test review.
 metadata:
   version: "1.5"
   category: quality
