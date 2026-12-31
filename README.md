@@ -4,12 +4,73 @@ My personal collection of agent skills
 
 ## Installation
 
-- skills.sh:
-```
+Install skills with [skills.sh](https://skills.sh):
+
+```sh
 npx skills add https://github.com/GalCohen/skills
 ```
 
-- or copy & paste into your `./claude/skills/`,  `./agents/skills/`, etc.
+Or copy individual folders from [skills](skills/) into your project's agent skills directory.
+
+## Project checks
+
+The scripts live outside the skills installed by `npx skills add`. Clone this repo once and run the [guidance checker](scripts/check_guidance.py) against any project with Python 3.9+ and the standard library.
+
+```sh
+git clone https://github.com/GalCohen/skills.git "$HOME/skills"
+checker="$HOME/skills/scripts/check_guidance.py"
+python3 "$checker" --docs-only /path/to/project
+```
+
+The checker scans Markdown for local links, images, reference definitions and concrete paths in inline code. Links resolve from the document, leading slashes from the project root, and skill references from the owning skill. In inline code, use a dot or double-dot prefix for document-relative paths, or a top-level directory name for project-relative paths. The checker also recognizes src, docs, scripts and tests even if the directory is missing. External URLs, fragments, placeholder paths in code and fenced examples are skipped. This is a line-based check for common Markdown syntax.
+
+### Share guidance between agents
+
+On a filesystem that supports symlinks, run setup once in a clean working tree. Review and commit the resulting files and links. Use the second command locally or in CI for read-only checks. It exits nonzero on errors.
+
+```sh
+python3 "$checker" --setup /path/to/project
+python3 "$checker" /path/to/project
+```
+
+```text
+CLAUDE.md      -> AGENTS.md
+.claude/skills -> ../.agents/skills
+```
+
+Setup creates missing sources, preserves existing guidance when reversing the old link, and consolidates per-skill links that already point to matching canonical directories. It stops on conflicting guidance, unexpected links or independent Claude skills. Reconcile those files in the canonical locations before retrying. Setup is repeatable. Markdown errors reported after setup leave the layout changes in place.
+
+- `--docs-only` skips the agent layout checks for projects with other conventions.
+- `--exclude PATH` skips a Markdown file or directory. Common dependency and build directories are already skipped.
+- `--allow-missing PATH` permits an exact generated path. Both path options are project-relative and repeatable.
+- `--package-scripts` checks simple `npm run`, `pnpm run`, `yarn run` and `bun run` script names against the root manifest, plus direct Node and Bun entry files in inline code and shell fences. It never runs the commands.
+
+### Actionable tasks for ESLint
+
+The optional [ESLint rule](scripts/actionable-tasks.cjs) checks the task notes described in [Code Comments](skills/code-comments/SKILL.md). Give each TODO or FIXME an issue number (`#123`), an owner immediately after the marker (`TODO(@name)`) or a removal condition (`remove when …`) on the same line.
+
+For ESLint 9+, copy the rule beside your flat config and add this configuration object:
+
+```js
+import actionableTasks from "./actionable-tasks.cjs";
+
+export default [
+  {
+    plugins: { local: { rules: { "actionable-tasks": actionableTasks } } },
+    rules: { "local/actionable-tasks": "error" },
+  },
+];
+```
+
+### Testing these scripts
+
+Run from this checkout. The last command requires ESLint 9+ available to Node.
+
+```sh
+python3 scripts/test_check_guidance.py
+python3 scripts/check_guidance.py --docs-only .
+node scripts/actionable-tasks.test.cjs
+```
 
 ## Current Skills
 
