@@ -80,6 +80,54 @@ class GuidanceTests(unittest.TestCase):
         self.assertFalse(self.claude.is_symlink())
         self.assertEqual((unique / "SKILL.md").read_text(), "unique")
 
+    def test_canonical_skill_cannot_depend_on_legacy_link(self):
+        self.skills.mkdir(parents=True)
+        self.aliases.mkdir(parents=True)
+        shared = self.root / "shared"
+        shared.mkdir()
+        (shared / "SKILL.md").write_text("keep")
+        (self.aliases / "demo").symlink_to("../../shared")
+        (self.skills / "demo").symlink_to("../../.claude/skills/demo")
+        self.assertIn("reconcile", self.check("--setup", status=1))
+        self.assertFalse(self.agents.exists())
+        self.assertFalse(self.aliases.is_symlink())
+        for directory in (self.skills, self.aliases):
+            self.assertEqual((directory / "demo/SKILL.md").read_text(), "keep")
+
+    def test_wrong_skill_target_preserves_links_and_guidance(self):
+        self.claude.write_text("original")
+        self.aliases.mkdir(parents=True)
+        for name in ("one", "two"):
+            (self.skills / name).mkdir(parents=True)
+        link = self.aliases / "one"
+        link.symlink_to("../../.agents/skills/two")
+        self.assertIn("reconcile", self.check("--setup", status=1))
+        self.assertEqual(link.readlink(), Path("../../.agents/skills/two"))
+        self.assertFalse(self.agents.exists())
+        self.assertFalse(self.claude.is_symlink())
+        self.assertEqual(self.claude.read_text(), "original")
+
+    def test_wrong_skills_alias_is_preserved(self):
+        self.aliases.parent.mkdir()
+        self.aliases.symlink_to("../other")
+        self.assertIn("unexpected", self.check("--setup", status=1))
+        self.assertEqual(self.aliases.readlink(), Path("../other"))
+        self.assertFalse(self.agents.exists())
+
+    def test_symlinked_skills_source_is_rejected(self):
+        self.skills.parent.mkdir()
+        (self.root / "shared").mkdir()
+        self.skills.symlink_to("../shared")
+        self.assertIn("real directory", self.check("--setup", status=1))
+        self.assertFalse(self.agents.exists())
+        self.assertEqual(list(self.skills.iterdir()), [])
+
+    def test_reverse_link_requires_real_guidance(self):
+        self.agents.symlink_to("CLAUDE.md")
+        self.assertIn("real CLAUDE.md", self.check("--setup", status=1))
+        self.assertEqual(self.agents.readlink(), Path("CLAUDE.md"))
+        self.assertFalse(self.claude.exists())
+
     def test_parent_links_cannot_redirect_setup(self):
         (self.root / ".agents").symlink_to("..")
         self.assertIn(".agents", self.check("--setup", status=1))
@@ -101,6 +149,7 @@ class GuidanceTests(unittest.TestCase):
             "[file](a%20b.md#part) [space](<a b.md>) ![image](/logo(1).svg)\n"
             "[web](https://example.org) [section](#heading) [email](mailto:a@b)\n"
             "[ref]: ../logo(1).svg\n"
+            "[^1]: Some explanation here.\n"
             "`docs/a-<name>.md` `docs/*.md` `[example](missing)`\n"
             "~~~~md\n[example](missing)\n~~~\n`src/missing.py`\n~~~~\n"
         )
@@ -115,6 +164,27 @@ class GuidanceTests(unittest.TestCase):
             self.assertIn(path, messages)
         self.assertIn("docs/bad.md:3:", messages)
         self.check("--docs-only", "--exclude", "docs/bad.md")
+
+    def test_inline_backticks_do_not_hide_later_links(self):
+        (self.root / "guide.md").write_text("```npm test``` runs it.\n\n[gone](missing.md)")
+        self.assertIn("guide.md:3: missing or external path: missing.md",
+                      self.check("--docs-only", status=1))
+
+    def test_invalid_encoding_preserves_other_findings(self):
+        (self.root / "a.md").write_text("[before](missing.md)")
+        (self.root / "b.md").write_bytes(b"caf\xe9")
+        (self.root / "c.md").write_text("[after](gone.md)")
+        messages = self.check("--docs-only", status=1)
+        for finding in ("a.md:1:", "b.md: invalid UTF-8", "c.md:1:"):
+            self.assertIn(finding, messages)
+
+    def test_skip_only_claude_worktrees(self):
+        worktree = self.root / ".claude/worktrees/x"
+        worktree.mkdir(parents=True)
+        (worktree / "guide.md").write_text("[gone](missing.md)")
+        self.check("--docs-only")
+        (self.root / ".claude/guide.md").write_text("[gone](missing.md)")
+        self.assertIn(".claude/guide.md:1:", self.check("--docs-only", status=1))
 
     def test_missing_skill_reference_and_generated_paths(self):
         self.check("--setup")
@@ -139,6 +209,7 @@ class GuidanceTests(unittest.TestCase):
         (self.root / "start.mjs").touch()
         (self.root / "README.md").write_text(
             "`npm run build` and `pnpm run build` and `node start.mjs`\n"
+            "`npm run --silent build`\n"
             "~~~bash\nyarn run build\nbun run build\nbun run ./start.mjs\n~~~\n"
             "~~~ts\nnpm run bogus\n~~~\n"
             "`bun run scripts/<name>.ts` and `npm run <name>`\n"

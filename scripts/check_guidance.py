@@ -30,7 +30,9 @@ def legacy_links(directory, source):
     links = list(directory.iterdir())
     for link in links:
         expected = source / link.name
-        if not (link.is_symlink() and expected.is_dir() and link.samefile(expected)):
+        # A canonical symlink could resolve through the very link we will remove.
+        if (not link.is_symlink() or expected.is_symlink()
+                or not expected.is_dir() or not link.samefile(expected)):
             raise ValueError(f"{link}: reconcile this entry with {expected} before setup")
     return links
 
@@ -82,10 +84,11 @@ def setup(root):
 
 
 # Keep links inside code examples inert. Code spans can still name repository files.
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
 REFERENCE = re.compile(
     r"(?P<ticks>`+)(?P<code>.+?)(?P=ticks)"
-    r"|(?:\]\(\s*|^ {0,3}\[[^\]]+\]:\s*)(?:<(?P<angle>[^>]+)>|(?P<href>(?:[^\s()]|\([^()]*\))+))"
+    r"|(?:\]\(\s*|^ {0,3}\[(?!\^)[^\]]+\]:\s*)"
+    r"(?:<(?P<angle>[^>]+)>|(?P<href>(?:[^\s()]|\([^()]*\))+))"
 )
 SKIP = {".git", ".hg", ".svn", ".venv", "node_modules", "__pycache__", "vendor", "dist", "build", "target"}
 
@@ -122,6 +125,8 @@ def command_error(root, line, scripts):
     tool, name = words[:2]
     if tool in {"npm", "pnpm", "yarn", "bun"} and name == "run" and len(words) >= 3:
         name = words[2]
+        if name.startswith("-"):
+            return None
         if re.fullmatch(r"[\w.:-]+", name) and not (tool == "bun" and ENTRY.fullmatch(name)):
             if name not in scripts:
                 return f"unknown package script: {name}"
@@ -136,7 +141,12 @@ def command_error(root, line, scripts):
 def references(root, doc, allowed, scripts):
     fence = None
     shell = False
-    for number, line in enumerate(doc.read_text(encoding="utf-8").splitlines(), 1):
+    try:
+        lines = doc.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError as error:
+        yield f"{doc.relative_to(root)}: invalid UTF-8 at byte {error.start}"
+        return
+    for number, line in enumerate(lines, 1):
         if fence:
             if re.fullmatch(r" {0,3}" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
                 fence = None
@@ -223,6 +233,7 @@ def main():
                 setup(root)
             errors.extend(layout_errors(root))
         excluded = {root / path for path in args.exclude}
+        excluded.add(root / ".claude/worktrees")
         allowed = {root / path for path in args.allow_missing}
         errors.extend(markdown_errors(root, excluded, allowed, scripts))
     except (OSError, ValueError) as error:

@@ -10,8 +10,15 @@ new RuleTester().run("actionable-tasks", rule, {
     "/* FIXME(@dev-team): retry */",
     "// todo: remove when the old endpoint closes",
     "// TODOS are tracked elsewhere",
+    "// Renders the todo list",
+    "// Add a todo to the store",
+    "// TODO: return the todo list in #123",
   ],
   invalid: [
+    {
+      code: "// fixme(): later",
+      errors: [{ messageId: "missing" }],
+    },
     {
       code: "/* TODO #123\n * FIXME later */",
       errors: [{ messageId: "missing", line: 2, column: 4 }],

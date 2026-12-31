@@ -22,7 +22,7 @@ checker="$HOME/skills/scripts/check_guidance.py"
 python3 "$checker" --docs-only /path/to/project
 ```
 
-The checker scans Markdown for local links, images, reference definitions and concrete paths in inline code. Links resolve from the document, leading slashes from the project root, and skill references from the owning skill. In inline code, use a dot or double-dot prefix for document-relative paths, or a top-level directory name for project-relative paths. The checker also recognizes src, docs, scripts and tests even if the directory is missing. External URLs, fragments, placeholder paths in code and fenced examples are skipped. This is a line-based check for common Markdown syntax.
+The checker scans Markdown for local links, images, reference definitions and concrete paths in inline code. Links resolve from the document, leading slashes from the project root, and skill references from the owning skill. In inline code, use a dot or double-dot prefix for document-relative paths, or a top-level directory name for project-relative paths. The checker also recognizes src, docs, scripts and tests even if the directory is missing. External URLs, fragments, placeholder paths in code and fenced examples are skipped. This line-based check recognizes fences with up to three leading spaces. More deeply indented examples in lists may be checked as prose.
 
 ### Share guidance between agents
 
@@ -38,16 +38,16 @@ CLAUDE.md      -> AGENTS.md
 .claude/skills -> ../.agents/skills
 ```
 
-Setup creates missing sources, preserves existing guidance when reversing the old link, and consolidates per-skill links that already point to matching canonical directories. It stops on conflicting guidance, unexpected links or independent Claude skills. Reconcile those files in the canonical locations before retrying. Setup is repeatable. Markdown errors reported after setup leave the layout changes in place.
+Setup creates missing sources, preserves existing guidance when reversing the old link, and consolidates per-skill links that already point to matching real directories under `.agents/skills`. A matching canonical entry cannot itself be a symlink because it may depend on the link being removed. It stops on conflicting guidance, unexpected links or independent Claude skills. Reconcile those files in the canonical locations before retrying. Setup is repeatable. Markdown errors reported after setup leave the layout changes in place.
 
 - `--docs-only` skips the agent layout checks for projects with other conventions.
-- `--exclude PATH` skips a Markdown file or directory. Common dependency and build directories are already skipped.
+- `--exclude PATH` skips a Markdown file or directory. The checker already skips `.claude/worktrees` and common dependency and build directories.
 - `--allow-missing PATH` permits an exact generated path. Both path options are project-relative and repeatable.
-- `--package-scripts` checks simple `npm run`, `pnpm run`, `yarn run` and `bun run` script names against the root manifest, plus direct Node and Bun entry files in inline code and shell fences. It never runs the commands.
+- `--package-scripts` checks simple `npm run`, `pnpm run`, `yarn run` and `bun run` script names against the root manifest, plus direct Node and Bun entry files in inline code and shell fences. It skips commands with options before the script name, such as `npm run --silent build`. It never runs the commands.
 
 ### Actionable tasks for ESLint
 
-The optional [ESLint rule](scripts/actionable-tasks.cjs) checks the task notes described in [Code Comments](skills/code-comments/SKILL.md). Give each TODO or FIXME an issue number (`#123`), an owner immediately after the marker (`TODO(@name)`) or a removal condition (`remove when …`) on the same line.
+The optional [ESLint rule](scripts/actionable-tasks.cjs) checks the task notes described in [Code Comments](skills/code-comments/SKILL.md). Lowercase `todo` and `fixme` count only when immediately followed by `:` or `(`. Give each TODO or FIXME an issue number (`#123`), an owner immediately after the marker (`TODO(@name)`) or a removal condition (`remove when …`) on the same line.
 
 For ESLint 9+, copy the rule beside your flat config and add this configuration object:
 

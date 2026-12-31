@@ -1,5 +1,9 @@
 "use strict";
 
+const marker = /\b(?:TODO|FIXME|(?:todo|fixme)(?=[:(]))\b/;
+// Limit each task to its own text, even when a block contains several.
+const tasks = new RegExp(`${marker.source}.*?(?=${marker.source}|$)`, "gm");
+
 module.exports = {
   meta: {
     type: "suggestion",
@@ -13,8 +17,6 @@ module.exports = {
     return {
       Program() {
         for (const comment of source.getAllComments()) {
-          // Limit each task to its own text, even when a block contains several.
-          const tasks = /\b(?:TODO|FIXME)\b.*?(?=\b(?:TODO|FIXME)\b|$)/gim;
           for (const match of comment.value.matchAll(tasks)) {
             if (/#\d+\b|^(?:TODO|FIXME)[: (]*@[a-z0-9][\w-]*\b|\bremove when\s+\w/i.test(match[0])) {
               continue;
