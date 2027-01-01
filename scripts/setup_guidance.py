@@ -22,7 +22,7 @@ def legacy_links(directory, source):
     return links
 
 
-def setup(root):
+def setup(root, dry_run):
     # Inspect both layouts first so a skill conflict leaves the guidance untouched.
     agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
     skills, aliases = root / ".agents/skills", root / ".claude/skills"
@@ -48,29 +48,46 @@ def setup(root):
             raise ValueError(".claude/skills: expected a directory")
         links = legacy_links(aliases, skills)
 
-    if not claude.is_symlink() and claude.exists():
-        claude.replace(agents)
+    # Preview and apply use the same decisions, based on the initial layout.
+    move = not claude.is_symlink() and claude.exists()
+    if move:
+        print("Move CLAUDE.md to AGENTS.md")
+        if not dry_run:
+            claude.replace(agents)
     elif not agents.exists():
-        agents.write_text("# Project guidance\n", encoding="utf-8")
+        print("Create AGENTS.md")
+        if not dry_run:
+            agents.write_text("# Project guidance\n", encoding="utf-8")
     if not claude.is_symlink():
-        claude.symlink_to("AGENTS.md")
+        print("Link CLAUDE.md -> AGENTS.md")
+        if not dry_run:
+            claude.symlink_to("AGENTS.md")
 
-    skills.mkdir(parents=True, exist_ok=True)
-    if not any(skills.iterdir()):
-        # Keep the link target present after a fresh Git checkout.
-        (skills / ".gitkeep").touch()
+    if not skills.exists() or not any(skills.iterdir()):
+        print("Create .agents/skills/.gitkeep")
+        if not dry_run:
+            skills.mkdir(parents=True, exist_ok=True)
+            (skills / ".gitkeep").touch()
     if not aliases.is_symlink():
-        aliases.parent.mkdir(exist_ok=True)
+        for link in links:
+            print(f"Remove verified alias {link.relative_to(root)}")
         if aliases.exists():
-            for link in links:
-                link.unlink()
-            aliases.rmdir()
-        aliases.symlink_to("../.agents/skills", target_is_directory=True)
+            print("Remove empty .claude/skills directory")
+        print("Link .claude/skills -> ../.agents/skills")
+        if not dry_run:
+            aliases.parent.mkdir(exist_ok=True)
+            if aliases.exists():
+                for link in links:
+                    link.unlink()
+                aliases.rmdir()
+            aliases.symlink_to("../.agents/skills", target_is_directory=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path, help="existing project directory to modify")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="check conflicts and print proposed changes without writing")
     args = parser.parse_args()
     root = args.project.resolve()
     if not root.is_dir():
@@ -80,11 +97,11 @@ def main():
             parent = root / name
             if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
                 raise ValueError(f"{name}: expected a real directory")
-        setup(root)
+        setup(root, args.dry_run)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
-    print(f"Guidance layout ready: {root}")
+    print("Preview complete. No files changed." if args.dry_run else f"Guidance layout ready: {root}")
     return 0
 
 

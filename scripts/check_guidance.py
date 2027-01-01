@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Check agent aliases, Markdown paths and duplicate skill names.
+"""Check agent aliases, skill metadata and local Markdown resources.
 
-Read-only PR check. Never executes documented commands.
+Read-only local or CI check. Never executes documented commands.
 Use setup_guidance.py once to create or migrate the shared layout.
 """
 
@@ -46,7 +46,7 @@ def code_path(root, doc, code):
         return None
     if token.startswith(("./", "../")):
         return doc.parent / token
-    if token.startswith("references/") and token.endswith(".md"):
+    if token.startswith(("references/", "scripts/", "assets/")) and not token.endswith("/"):
         for parent in doc.parents:
             if parent == root:
                 break
@@ -89,29 +89,71 @@ def command_error(root, line, scripts):
     return None
 
 
-# Recognize simple frontmatter scalars without requiring a YAML dependency.
-SKILL_NAME = re.compile(r"""name\s*:\s+(['"]?)([\w.-]+)\1(?:\s+#.*)?\s*""")
+# Read the common frontmatter fields without depending on a YAML parser.
+FIELD = re.compile(r"([\w.-]+)\s*:(?:\s+(.*))?")
+HOME_PATH = re.compile(r"(?:^|\s)(?:/(?:Users|home)/[^/\s]+/|[A-Za-z]:[\\/]Users[\\/])")
 
 
-def check_skill_name(path, lines, seen):
+def skill_errors(path, lines, seen, warnings):
     if not lines or lines[0].lstrip("\ufeff").rstrip() != "---":
+        yield f"{path}:1: missing skill frontmatter (expected ---)"
         return
-    declaration = None
+    fields = {}
+    current = None
     for number, line in enumerate(lines[1:], 2):
         if line.rstrip() in {"---", "..."}:
-            if declaration:
-                name, location = declaration
-                if name in seen:
-                    yield f"{location}: duplicate skill name '{name}' (first at {seen[name]})"
-                else:
-                    seen[name] = location
-            return
-        match = SKILL_NAME.fullmatch(line)
-        if match:
-            declaration = match[2], f"{path}:{number}"
+            break
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line[0].isspace():
+            if current == "description":
+                fields[current][1] += " " + line.strip()
+            continue
+        match = FIELD.fullmatch(line)
+        if not match:
+            yield f"{path}:{number}: malformed frontmatter field"
+            continue
+        current = match[1]
+        if current in fields:
+            yield f"{path}:{number}: duplicate frontmatter field '{current}'"
+        value = (match[2] or "").strip()
+        if value.startswith(("'", '"')):
+            # A hash inside a quoted description is part of its text.
+            value = re.sub(r"""(?<=['"])\s+#.*$""", "", value)
+        else:
+            value = re.sub(r"\s+#.*$", "", value)
+        if value.startswith("#") or re.fullmatch(r"[>|][-+0-9]*", value):
+            value = ""
+        fields[current] = [number, value]
+    else:
+        yield f"{path}:1: unterminated skill frontmatter"
+        return
+
+    for key in ("name", "description"):
+        number, value = fields.get(key, (1, ""))
+        value = value.strip()
+        location = f"{path}:{number}"
+        if value.startswith(("'", '"')):
+            if len(value) < 2 or value[-1] != value[0]:
+                yield f"{location}: unterminated quoted {key}"
+                continue
+            value = value[1:-1].strip()
+        elif value.lower() in {"null", "~"}:
+            value = ""
+        if not value:
+            yield f"{location}: missing skill {key}"
+        elif key == "name":
+            if not re.fullmatch(r"[\w.-]+", value):
+                yield f"{location}: invalid skill name '{value}'"
+            if value in seen:
+                yield f"{location}: duplicate skill name '{value}' (first at {seen[value]})"
+            else:
+                seen[value] = location
+            if path.parent.name and path.parent.name != value:
+                warnings.append(f"{location}: skill name '{value}' differs from folder '{path.parent.name}'")
 
 
-def references(root, doc, allowed, scripts, skill_names):
+def references(root, doc, allowed, scripts, skill_names, warnings):
     fence = None
     shell = False
     try:
@@ -120,7 +162,7 @@ def references(root, doc, allowed, scripts, skill_names):
         yield f"{doc.relative_to(root)}: invalid UTF-8 at byte {error.start}"
         return
     if doc.name == "SKILL.md":
-        yield from check_skill_name(doc.relative_to(root), lines, skill_names)
+        yield from skill_errors(doc.relative_to(root), lines, skill_names, warnings)
     for number, line in enumerate(lines, 1):
         if fence:
             if re.fullmatch(r" {0,3}" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
@@ -138,6 +180,8 @@ def references(root, doc, allowed, scripts, skill_names):
         for match in REFERENCE.finditer(line):
             if match["code"]:
                 raw = match["code"]
+                if HOME_PATH.search(raw):
+                    warnings.append(f"{doc.relative_to(root)}:{number}: machine-specific path: {raw}")
                 if scripts is not None:
                     error = command_error(root, raw, scripts)
                     if error:
@@ -162,18 +206,34 @@ def references(root, doc, allowed, scripts, skill_names):
                 yield f"{doc.relative_to(root)}:{number}: missing or external path: {raw}"
 
 
-def markdown_errors(root, excluded, allowed, scripts):
+def markdown_errors(root, excluded, allowed, scripts, warnings):
     def fail(error):
         raise error
 
     skill_names = {}
+    collections = {root / prefix / "skills" for prefix in ("", ".agents", ".claude")}
     for folder, dirs, names in os.walk(root, onerror=fail):
         here = Path(folder)
         dirs[:] = sorted(d for d in dirs if d not in SKIP and here / d not in excluded)
+        if here.parent in collections and not here.name.startswith("."):
+            manifest = here / "SKILL.md"
+            if manifest not in excluded and not manifest.is_file():
+                yield f"{manifest.relative_to(root)}: missing SKILL.md"
+        for name in sorted(dirs + names):
+            link = here / name
+            if link in excluded or not link.is_symlink():
+                continue
+            if not link.exists():
+                yield f"{link.relative_to(root)}: broken or circular symlink"
+            elif not link.resolve().is_relative_to(root):
+                warnings.append(f"{link.relative_to(root)}: symlink points outside project")
         for name in sorted(names):
             doc = here / name
             if name.lower().endswith(".md") and not doc.is_symlink() and doc not in excluded:
-                yield from references(root, doc, allowed, scripts, skill_names)
+                if not doc.is_file():
+                    yield f"{doc.relative_to(root)}: expected a regular Markdown file"
+                    continue
+                yield from references(root, doc, allowed, scripts, skill_names, warnings)
 
 
 def main():
@@ -181,22 +241,27 @@ def main():
     parser.add_argument("project", type=Path, nargs="?", default=Path.cwd(),
                         help="project directory to check (default: current directory)")
     parser.add_argument("--docs-only", action="store_true",
-                        help="skip alias checks, still check Markdown and skill names")
+                        help="skip shared layout checks, still validate skills and links")
     parser.add_argument("--exclude", action="append", default=[], metavar="PATH",
-                        help="skip a project-relative Markdown file or directory (repeatable)")
+                        help="skip a project-relative file or directory (repeatable)")
     parser.add_argument("--allow-missing", action="append", default=[], metavar="PATH",
                         help="permit one project-relative generated path (repeatable)")
     parser.add_argument("--package-scripts", action="store_true",
                         help="check documented run commands and Node/Bun entry points")
+    parser.add_argument("--strict", action="store_true", help="fail on warnings too")
     args = parser.parse_args()
     root = args.project.resolve()
     if not root.is_dir():
         parser.error(f"project directory does not exist: {root}")
+    warnings = []
+    errors = []
     try:
-        errors = []
         scripts = None
         if args.package_scripts:
-            manifest = json.loads((root / "package.json").read_text(encoding="utf-8"))
+            package = root / "package.json"
+            if not package.is_file() or not package.resolve().is_relative_to(root):
+                raise ValueError("package.json: expected a file inside the project")
+            manifest = json.loads(package.read_text(encoding="utf-8"))
             scripts = manifest.get("scripts", {}) if isinstance(manifest, dict) else None
             if not isinstance(scripts, dict):
                 raise ValueError("package.json: expected a scripts object")
@@ -209,11 +274,14 @@ def main():
         excluded = {root / path for path in args.exclude}
         excluded.add(root / ".claude/worktrees")
         allowed = {root / path for path in args.allow_missing}
-        errors.extend(markdown_errors(root, excluded, allowed, scripts))
+        errors.extend(markdown_errors(root, excluded, allowed, scripts, warnings))
     except (OSError, ValueError) as error:
-        errors = [str(error)]
+        errors.append(str(error))
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     if errors:
         print("\n".join(errors), file=sys.stderr)
+    if errors or (warnings and args.strict):
         return 1
     print(f"Guidance checks passed: {root}")
     return 0
