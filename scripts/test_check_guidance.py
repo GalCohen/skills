@@ -1,4 +1,4 @@
-"""Exercise the CLI on disposable projects, including migrations and failure cases."""
+"""Exercise both CLIs on disposable projects, including migrations and failure cases."""
 
 import subprocess
 import sys
@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 CHECK = Path(__file__).resolve().with_name("check_guidance.py")
+SETUP = CHECK.with_name("setup_guidance.py")
 
 
 class GuidanceTests(unittest.TestCase):
@@ -21,19 +22,37 @@ class GuidanceTests(unittest.TestCase):
         self.aliases = self.root / ".claude/skills"
 
     def check(self, *options, status=0):
+        return self.run_cli(CHECK, *options, self.root, status=status)
+
+    def setup_project(self, status=0):
+        return self.run_cli(SETUP, self.root, status=status)
+
+    def run_cli(self, script, *args, status=0):
         result = subprocess.run(
-            [sys.executable, str(CHECK), *options, str(self.root)],
+            [sys.executable, str(script), *args],
             capture_output=True, text=True, cwd=self.root,
         )
         self.assertEqual(result.returncode, status, result.stderr or result.stdout)
         return result.stderr
 
+    def test_setup_requires_explicit_target_and_checker_rejects_setup(self):
+        self.run_cli(SETUP, status=2)
+        self.check("--setup", status=2)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_setup_only_changes_layout_and_check_only_reports(self):
+        self.agents.write_text("[missing](gone.md)")
+        self.setup_project()
+        self.assertIn("gone.md", self.run_cli(CHECK, status=1))
+        self.assertEqual(self.agents.read_text(), "[missing](gone.md)")
+        self.assertEqual(self.claude.readlink(), Path("AGENTS.md"))
+
     def test_default_is_read_only_and_setup_is_repeatable(self):
         self.assertIn("AGENTS.md", self.check(status=1))
         self.assertEqual(list(self.root.iterdir()), [])
-        self.check("--setup")
+        self.setup_project()
         self.agents.write_text("custom guidance")
-        self.check("--setup")
+        self.setup_project()
         self.check()
         self.assertEqual(self.claude.read_text(), "custom guidance")
         self.assertEqual(self.claude.readlink(), Path("AGENTS.md"))
@@ -50,7 +69,7 @@ class GuidanceTests(unittest.TestCase):
             (skill / "SKILL.md").write_text(name)
             (self.aliases / name).symlink_to("../../.agents/skills/" + name)
         self.assertIn(".claude/skills", self.check(status=1))
-        self.check("--setup")
+        self.setup_project()
         self.assertFalse(self.agents.is_symlink())
         self.assertEqual(self.agents.read_bytes(), b"original\r\n")
         self.assertTrue(self.aliases.is_symlink())
@@ -62,11 +81,11 @@ class GuidanceTests(unittest.TestCase):
     def test_claude_only_and_conflicting_guidance(self):
         self.claude.write_text("keep")
         self.agents.write_text("separate")
-        self.assertIn("reconcile", self.check("--setup", status=1))
+        self.assertIn("reconcile", self.setup_project(status=1))
         self.assertEqual(self.agents.read_text(), "separate")
         self.assertEqual(self.claude.read_text(), "keep")
         self.agents.unlink()
-        self.check("--setup")
+        self.setup_project()
         self.assertEqual(self.agents.read_text(), "keep")
 
     def test_conflicting_skills_stop_setup_before_any_edits(self):
@@ -75,7 +94,7 @@ class GuidanceTests(unittest.TestCase):
         unique = self.aliases / "local"
         unique.mkdir()
         (unique / "SKILL.md").write_text("unique")
-        self.assertIn("reconcile", self.check("--setup", status=1))
+        self.assertIn("reconcile", self.setup_project(status=1))
         self.assertFalse(self.agents.exists())
         self.assertFalse(self.claude.is_symlink())
         self.assertEqual((unique / "SKILL.md").read_text(), "unique")
@@ -88,7 +107,7 @@ class GuidanceTests(unittest.TestCase):
         (shared / "SKILL.md").write_text("keep")
         (self.aliases / "demo").symlink_to("../../shared")
         (self.skills / "demo").symlink_to("../../.claude/skills/demo")
-        self.assertIn("reconcile", self.check("--setup", status=1))
+        self.assertIn("reconcile", self.setup_project(status=1))
         self.assertFalse(self.agents.exists())
         self.assertFalse(self.aliases.is_symlink())
         for directory in (self.skills, self.aliases):
@@ -101,7 +120,7 @@ class GuidanceTests(unittest.TestCase):
             (self.skills / name).mkdir(parents=True)
         link = self.aliases / "one"
         link.symlink_to("../../.agents/skills/two")
-        self.assertIn("reconcile", self.check("--setup", status=1))
+        self.assertIn("reconcile", self.setup_project(status=1))
         self.assertEqual(link.readlink(), Path("../../.agents/skills/two"))
         self.assertFalse(self.agents.exists())
         self.assertFalse(self.claude.is_symlink())
@@ -110,7 +129,7 @@ class GuidanceTests(unittest.TestCase):
     def test_wrong_skills_alias_is_preserved(self):
         self.aliases.parent.mkdir()
         self.aliases.symlink_to("../other")
-        self.assertIn("unexpected", self.check("--setup", status=1))
+        self.assertIn("unexpected", self.setup_project(status=1))
         self.assertEqual(self.aliases.readlink(), Path("../other"))
         self.assertFalse(self.agents.exists())
 
@@ -118,25 +137,25 @@ class GuidanceTests(unittest.TestCase):
         self.skills.parent.mkdir()
         (self.root / "shared").mkdir()
         self.skills.symlink_to("../shared")
-        self.assertIn("real directory", self.check("--setup", status=1))
+        self.assertIn("real directory", self.setup_project(status=1))
         self.assertFalse(self.agents.exists())
         self.assertEqual(list(self.skills.iterdir()), [])
 
     def test_reverse_link_requires_real_guidance(self):
         self.agents.symlink_to("CLAUDE.md")
-        self.assertIn("real CLAUDE.md", self.check("--setup", status=1))
+        self.assertIn("real CLAUDE.md", self.setup_project(status=1))
         self.assertEqual(self.agents.readlink(), Path("CLAUDE.md"))
         self.assertFalse(self.claude.exists())
 
     def test_parent_links_cannot_redirect_setup(self):
         (self.root / ".agents").symlink_to("..")
-        self.assertIn(".agents", self.check("--setup", status=1))
+        self.assertIn(".agents", self.setup_project(status=1))
         self.assertFalse(self.agents.exists())
         self.assertFalse((self.root.parent / "skills").exists())
 
     def test_wrong_alias_is_preserved(self):
         self.claude.symlink_to("elsewhere.md")
-        self.assertIn("unexpected", self.check("--setup", status=1))
+        self.assertIn("unexpected", self.setup_project(status=1))
         self.assertEqual(self.claude.readlink(), Path("elsewhere.md"))
         self.assertFalse(self.agents.exists())
 
@@ -187,7 +206,7 @@ class GuidanceTests(unittest.TestCase):
         self.assertIn(".claude/guide.md:1:", self.check("--docs-only", status=1))
 
     def test_duplicate_skill_names_report_both_locations(self):
-        self.check("--setup")
+        self.setup_project()
         first = self.skills / "original"
         second = self.root / "skills/copy"
         first.mkdir()
@@ -220,7 +239,7 @@ class GuidanceTests(unittest.TestCase):
         self.check("--docs-only")
 
     def test_missing_skill_reference_and_generated_paths(self):
-        self.check("--setup")
+        self.setup_project()
         demo = self.skills / "demo"
         demo.mkdir()
         (demo / "SKILL.md").write_text("`references/guide.md`")
