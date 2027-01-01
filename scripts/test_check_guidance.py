@@ -1,6 +1,5 @@
 """Exercise both CLIs on disposable projects, including migrations and failure cases."""
 
-import json
 import os
 import subprocess
 import sys
@@ -37,77 +36,73 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(result.returncode, status, result.stderr or result.stdout)
         return result.stdout + result.stderr
 
-    def test_install_hooks_is_optional_and_preview_is_read_only(self):
+    def git(self, *args, status=0):
+        result = subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+             "-c", "commit.gpgsign=false", *args],
+            cwd=self.root, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, status, result.stderr or result.stdout)
+        return result.stdout + result.stderr
+
+    def test_install_hooks_is_optional_repeatable_and_preview_is_read_only(self):
+        self.git("init", "-q")
+        hook = self.root / ".git/hooks/pre-commit"
+        checker = hook.with_name("check_guidance.py")
         preview = self.run_cli(SETUP, "--install-hooks", "--dry-run", self.root)
-        for path in (".claude/settings.json", ".codex/hooks.json", ".agents/hooks/check_guidance.py"):
-            self.assertIn(path, preview)
-        self.assertEqual(list(self.root.iterdir()), [])
-        self.setup_project()
-        self.assertFalse((self.root / ".claude/settings.json").exists())
-        self.assertFalse((self.root / ".codex").exists())
-        self.assertFalse((self.root / ".agents/hooks").exists())
-
-    def test_hooks_preserve_settings_and_run_from_nested_directory(self):
-        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        settings = self.root / ".claude/settings.json"
-        settings.parent.mkdir()
-        existing = {"hooks": [{"type": "command", "command": "echo existing"}]}
-        settings.write_text(json.dumps({"env": {"LANG": "C"}, "hooks": {
-            "SessionEnd": [existing], "SessionStart": [existing]}}))
-        self.run_cli(SETUP, "--install-hooks", self.root)
-        installed = self.root / ".agents/hooks/check_guidance.py"
-        self.assertEqual(installed.read_bytes(), CHECK.read_bytes())
-        config = json.loads(settings.read_text())
-        self.assertEqual(config["env"], {"LANG": "C"})
-        self.assertEqual(config["hooks"]["SessionStart"], [existing])
-        self.assertEqual(config["hooks"]["SessionEnd"][0], existing)
-        self.run_cli(SETUP, "--install-hooks", self.root)
-        nested = self.root / "nested"
-        nested.mkdir()
-        for path, count in [(settings, 2), (self.root / ".codex/hooks.json", 1)]:
-            groups = json.loads(path.read_text())["hooks"]["SessionEnd"]
-            self.assertEqual(len(groups), count)
-            handler = groups[-1]["hooks"][0]
-            self.assertEqual(handler["type"], "command")
-            if count == 1:
-                self.assertLessEqual(handler["timeout"], 3)
-            for contents, status in [("ok", 0), ("[bad](gone.md)", 1)]:
-                self.agents.write_text(contents)
-                result = subprocess.run(
-                    ["sh", "-c", handler["command"]], cwd=nested,
-                    env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root)),
-                    input='{"hook_event_name":"SessionEnd","reason":"other"}',
-                    capture_output=True, text=True, timeout=handler["timeout"])
-                self.assertEqual(result.returncode, status, result.stderr)
-                if status:
-                    self.assertIn("AGENTS.md:1:", result.stderr)
-                self.assertEqual(self.agents.read_text(), contents)
-
-    def test_hook_conflicts_abort_before_any_migration(self):
-        self.claude.write_text("original")
-        config = self.root / ".codex/hooks.json"
-        config.parent.mkdir()
-        for data in ("{", '{"hooks":[]}', '{"hooks":{"SessionEnd":{}}}', '{"a":1,"a":2}'):
-            config.write_text(data)
-            self.run_cli(SETUP, "--install-hooks", self.root, status=1)
-            self.assertEqual(config.read_text(), data)
-        config.unlink()
-        config.symlink_to(self.claude)
-        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
-        config.unlink()
-        hooks = self.root / ".agents/hooks"
-        hooks.parent.mkdir()
-        hooks.symlink_to(self.root.parent)
-        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
-        hooks.unlink()
-        hooks.mkdir()
-        checker = hooks / "check_guidance.py"
-        checker.write_text("custom")
-        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
-        self.assertEqual(checker.read_text(), "custom")
+        self.assertIn(".git/hooks/pre-commit", preview)
         self.assertFalse(self.agents.exists())
-        self.assertFalse((self.root / ".claude").exists())
-        self.assertEqual(self.claude.read_text(), "original")
+        self.setup_project()
+        self.assertFalse(hook.exists())
+        self.assertFalse(checker.exists())
+        self.run_cli(SETUP, "--install-hooks", self.root)
+        self.assertTrue(os.access(hook, os.X_OK))
+        self.assertEqual(checker.read_bytes(), CHECK.read_bytes())
+        self.assertNotIn(".git/hooks", self.run_cli(SETUP, "--install-hooks", self.root))
+
+    def test_commit_checks_the_index_and_allows_explicit_bypass(self):
+        self.git("init", "-q")
+        self.run_cli(SETUP, "--install-hooks", self.root)
+        self.agents.write_text("[guide](guide.md)")
+        self.git("add", ".")
+        guide = self.root / "guide.md"
+        guide.write_text("still untracked")
+        self.agents.write_text("unstaged fix")
+        before = self.git("status", "--porcelain")
+        output = self.git("commit", "-m", "broken", status=1)
+        self.assertIn("AGENTS.md:1: missing or external path: guide.md", output)
+        self.assertEqual(self.git("status", "--porcelain"), before)
+        self.assertEqual(self.agents.read_text(), "unstaged fix")
+        self.git("add", "guide.md")
+        self.agents.write_text("[bad](missing.md)")
+        self.git("commit", "-m", "valid staged files")
+        self.assertEqual(self.git("show", "HEAD:AGENTS.md"), "[guide](guide.md)")
+        self.git("add", "AGENTS.md")
+        guide.write_text("changed")
+        self.git("commit", "-m", "only the guide", "--only", "guide.md")
+        self.assertEqual(self.git("show", "HEAD:AGENTS.md"), "[guide](guide.md)")
+        self.git("commit", "--no-verify", "-m", "deliberate bypass")
+        self.assertIn("missing.md", self.check("--staged", status=1))
+
+    def test_hooks_refuse_conflicts_before_layout_changes(self):
+        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
+        self.git("init", "-q")
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        for path in (hook, hook.with_name("check_guidance.py")):
+            path.write_text("custom")
+            self.assertIn("refusing", self.run_cli(SETUP, "--install-hooks", self.root, status=1))
+            self.assertEqual(path.read_text(), "custom")
+            path.unlink()
+        hook.symlink_to("outside")
+        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
+        self.assertTrue(hook.is_symlink())
+        hook.unlink()
+        self.git("config", "core.hooksPath", "custom-hooks")
+        self.assertIn("core.hooksPath", self.run_cli(SETUP, "--install-hooks", self.root, status=1))
+        self.assertFalse(self.agents.exists())
+        self.assertFalse(hook.exists())
+        self.assertFalse((self.root / "custom-hooks").exists())
 
     def test_preview_never_changes_layout(self):
         preview = self.run_cli(SETUP, "--dry-run", self.root)

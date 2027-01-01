@@ -10,7 +10,9 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -249,10 +251,30 @@ def main():
     parser.add_argument("--package-scripts", action="store_true",
                         help="check documented run commands and Node/Bun entry points")
     parser.add_argument("--strict", action="store_true", help="fail on warnings too")
+    parser.add_argument("--staged", action="store_true",
+                        help="check a temporary snapshot of the Git index at the project root")
     args = parser.parse_args()
     root = args.project.resolve()
     if not root.is_dir():
         parser.error(f"project directory does not exist: {root}")
+    if not args.staged:
+        return check_project(root, args)
+
+    # Preserve Git's active index, including the temporary index for partial commits.
+    try:
+        top = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=root, text=True)
+        if Path(top.rstrip("\n")).resolve() != root:
+            parser.error("--staged requires the Git working tree root")
+        with tempfile.TemporaryDirectory(prefix="guidance-") as temp:
+            subprocess.run(["git", "checkout-index", "--all", "--ignore-skip-worktree-bits",
+                            f"--prefix={temp}/"], cwd=root, check=True)
+            return check_project(Path(temp).resolve(), args)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Cannot check staged guidance: {error}", file=sys.stderr)
+        return 1
+
+
+def check_project(root, args):
     warnings = []
     errors = []
     try:
@@ -283,7 +305,7 @@ def main():
         print("\n".join(errors), file=sys.stderr)
     if errors or (warnings and args.strict):
         return 1
-    print(f"Guidance checks passed: {root}")
+    print("Staged guidance checks passed" if args.staged else f"Guidance checks passed: {root}")
     return 0
 
 

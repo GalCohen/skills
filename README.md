@@ -27,7 +27,7 @@ Clone this repository once outside your projects. Run the remaining examples fro
 git clone https://github.com/GalCohen/skills.git "$HOME/skills"
 ```
 
-You can also copy either script into a project for basic setup or validation. The optional hook installer needs both scripts and the [hook templates](hooks/) in their original layout. The final dot in each command means the current directory. Replace it with another project path to run from elsewhere.
+You can also copy either script into a project for basic setup or validation. The optional hook installer needs both scripts and the [pre-commit hook](hooks/pre-commit) in their original layout. The final dot in each command means the current directory. Replace it with another project path to run from elsewhere.
 
 ### Set up shared guidance once
 
@@ -52,9 +52,11 @@ Setup requires an explicit project directory. It creates missing sources, moves 
 
 Review and commit the sources and both symlinks, including the `.gitkeep` created in an empty skills directory. Rerunning setup on the same layout is safe. Setup does not validate the contents of your guidance.
 
-### Optional checks when a chat ends
+### Optional Git pre-commit check
 
-Run these commands from the root of a trusted Git project to add [Claude Code](hooks/claude.json) and [Codex](hooks/codex.json) hooks during setup or later. Both commands also perform the normal layout checks. The hooks require a POSIX shell and Python 3.9+ available as `python3`.
+Use this when you want Git to catch broken guidance at commit time, whether a developer or an agent makes the commit. It runs on every normal `git commit` and never on a chat turn. The hook requires Git, a POSIX shell and Python 3.9+ available as `python3`.
+
+Run these commands from the root of your primary checkout. You can install the hook during initial setup or later.
 
 ```sh
 python3 "$HOME/skills/scripts/setup_guidance.py" --install-hooks --dry-run .
@@ -62,18 +64,23 @@ python3 "$HOME/skills/scripts/setup_guidance.py" --install-hooks .
 git status --short
 ```
 
-Setup copies the checker to `.agents/hooks/check_guidance.py` and adds a `SessionEnd` command to each project's settings. Review the changes before committing them. The commands run the project's copy of the checker, so teammates can use them without cloning this repository.
+Setup also performs the shared layout migration. Stage the guidance sources and both symlinks before your first commit. Include the placeholder if setup created one. Repeat installation for each clone. Linked worktrees share the primary checkout's hooks.
 
-| Client | Project settings | When the check runs |
-| --- | --- | --- |
-| [Claude Code](https://code.claude.com/docs/en/hooks#sessionend) | `.claude/settings.json` | On session end, including exit and `/clear`. Checks the project where the session started. The template requests 10 seconds. |
-| [Local Codex](https://developers.openai.com/codex/hooks/#sessionend) | `.codex/hooks.json` | When the main session ends. Switching chats can leave it open. Checks the Git root from the session directory. Codex limits this hook to 3 seconds. |
+The installer copies [pre-commit](hooks/pre-commit) and the checker into the clone's default Git hooks directory. It leaves Git configuration alone and stops before migration if a destination conflicts or `core.hooksPath` is configured. If you already manage hooks, add the staged check below to your existing pre-commit workflow and propagate its exit status.
 
-Start a new session and review the commands in `/hooks`. Codex requires a trusted project and approval of the hook definition. Check for equivalent commands in other settings, including Codex config.toml, to avoid running twice.
+```sh
+python3 "$HOME/skills/scripts/check_guidance.py" --staged .
+```
 
-Session-end checks are advisory. They cannot block shutdown or ask the agent to fix a finding. Output may disappear when the client closes. Run `python3 .agents/hooks/check_guidance.py .` directly for full diagnostics, especially if the project takes longer to scan than the hook allows. Use the feature-completion instruction below or CI when you need a result before finishing work.
+The checker exports the entire Git index to a temporary directory and validates that snapshot. Untracked files and unstaged edits cannot satisfy or break a staged reference. The export requires temporary space and may be slow in large repositories. Git checkout filters apply. Add `--docs-only` for a project with another layout, or `--strict` to make warnings fail too.
 
-Setup preserves existing JSON settings and skips identical commands. It refuses malformed settings, symlinked destinations and a different checker at the destination. To update, review the changes and replace the local checker with the new version. To uninstall, remove the two matching commands and their empty groups, then remove the copied checker if nothing else uses it.
+**On failure**, fix and stage the affected files, then retry the commit. For a deliberate one-off exception, [Git's `--no-verify` option](https://git-scm.com/docs/githooks#_pre_commit) bypasses the pre-commit and commit-msg hooks for that commit, including unrelated checks. Keep CI validation if every pull request must pass.
+
+```sh
+git commit --no-verify -m "Explain the exception"
+```
+
+To uninstall, remove only the installed `pre-commit` and `check_guidance.py` files from the clone's `.git/hooks` directory. To update, review any local changes to those files, remove the installed copies and rerun setup with `--install-hooks`.
 
 ### Check guidance before finishing a feature
 
