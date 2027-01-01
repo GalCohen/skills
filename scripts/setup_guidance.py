@@ -7,8 +7,9 @@ Run check_guidance.py separately to validate the project.
 
 import argparse
 import os
-import sys
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 from uuid import uuid4
 
@@ -135,13 +136,32 @@ def install_hook_file(path, content):
         path.chmod(path.stat().st_mode | 0o100)
 
 
+def install_hooks(root, dry_run):
+    try:
+        # Check both destinations before writing either file.
+        changes = list(hook_plan(root))
+        for path, content in changes:
+            print(f"{'Update' if path.exists() else 'Create'} {path.relative_to(root)}")
+            if not dry_run:
+                install_hook_file(path, content)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        checker = Path(__file__).resolve().with_name("check_guidance.py")
+        command = shlex.join(["python3", str(checker), "--staged", "."])
+        print(f"warning: could not install the Git pre-commit hook: {error}\n"
+              "To check staged files, run this from the Git root in your existing hook. "
+              "Fail the commit on error.\n"
+              f"  {command}\n"
+              "For multiple checks, consider a local hook with pre-commit (https://pre-commit.com/).",
+              file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path, help="existing project directory to modify")
     parser.add_argument("--dry-run", action="store_true",
                         help="check conflicts and print proposed changes without writing")
     parser.add_argument("--install-hooks", action="store_true",
-                        help="install a local Git pre-commit check for staged guidance")
+                        help="try to install a Git pre-commit check, warning on hook conflicts")
     args = parser.parse_args()
     root = args.project.resolve()
     if not root.is_dir():
@@ -151,15 +171,12 @@ def main():
             parent = root / name
             if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
                 raise ValueError(f"{name}: expected a real directory")
-        changes = list(hook_plan(root)) if args.install_hooks else []
         setup(root, args.dry_run)
-        for path, content in changes:
-            print(f"{'Update' if path.exists() else 'Create'} {path.relative_to(root)}")
-            if not args.dry_run:
-                install_hook_file(path, content)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
+    if args.install_hooks:
+        install_hooks(root, args.dry_run)
     print("Preview complete. No files changed." if args.dry_run else f"Guidance layout ready: {root}")
     return 0
 

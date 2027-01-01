@@ -2,6 +2,7 @@
 
 import os
 import runpy
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -86,25 +87,62 @@ class GuidanceTests(unittest.TestCase):
         self.git("commit", "--no-verify", "-m", "deliberate bypass")
         self.assertIn("missing.md", self.check("--staged", status=1))
 
-    def test_hooks_refuse_conflicts_before_layout_changes(self):
-        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
+    def test_existing_hook_warns_and_preserves_both_hook_destinations(self):
         self.git("init", "-q")
         hook = self.root / ".git/hooks/pre-commit"
         hook.parent.mkdir(exist_ok=True)
-        for path in (hook, hook.with_name("check_guidance.py")):
-            path.write_text("custom")
-            self.assertIn("refusing", self.run_cli(SETUP, "--install-hooks", self.root, status=1))
-            self.assertEqual(path.read_text(), "custom")
-            path.unlink()
-        hook.symlink_to("outside")
-        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
-        self.assertTrue(hook.is_symlink())
-        hook.unlink()
-        self.git("config", "core.hooksPath", "custom-hooks")
-        self.assertIn("core.hooksPath", self.run_cli(SETUP, "--install-hooks", self.root, status=1))
+        hook.write_text("#!/bin/sh\nexit 0\n")
+        hook.chmod(0o755)
+        self.claude.write_text("keep")
+        preview = self.run_cli(SETUP, "--install-hooks", "--dry-run", self.root)
+        self.assertIn("warning:", preview)
         self.assertFalse(self.agents.exists())
-        self.assertFalse(hook.exists())
+        result = subprocess.run([sys.executable, str(SETUP), "--install-hooks", "."],
+                                cwd=self.root, capture_output=True, text=True, check=True)
+        self.assertIn("warning:", result.stderr)
+        self.assertIn("pre-commit.com", result.stderr)
+        command = next(line for line in result.stderr.splitlines() if "--staged" in line)
+        self.assertEqual(shlex.split(command), ["python3", str(CHECK), "--staged", "."])
+        self.assertEqual(hook.read_text(), "#!/bin/sh\nexit 0\n")
+        self.assertTrue(os.access(hook, os.X_OK))
+        self.assertFalse(hook.with_name("check_guidance.py").exists())
+        self.assertEqual(self.agents.read_text(), "keep")
+        self.check()
+        self.git("add", ".")
+        subprocess.run(shlex.split(command), cwd=self.root, capture_output=True, check=True)
+
+    def test_custom_hooks_path_skips_installation_only(self):
+        self.git("init", "-q")
+        self.git("config", "core.hooksPath", "custom-hooks")
+        self.assertIn("core.hooksPath", self.run_cli(SETUP, "--install-hooks", self.root))
+        self.check()
+        self.assertFalse((self.root / ".git/hooks/pre-commit").exists())
         self.assertFalse((self.root / "custom-hooks").exists())
+        self.assertEqual(self.git("config", "--get", "core.hooksPath").strip(), "custom-hooks")
+
+    def test_unavailable_hook_destinations_do_not_block_setup(self):
+        self.assertIn("warning:", self.run_cli(SETUP, "--install-hooks", self.root))
+        self.check()
+        self.git("init", "-q")
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        checker = hook.with_name("check_guidance.py")
+        checker.write_text("custom")
+        self.assertIn("refusing", self.run_cli(SETUP, "--install-hooks", self.root))
+        self.assertEqual(checker.read_text(), "custom")
+        self.assertFalse(hook.exists())
+        checker.unlink()
+        hook.symlink_to("outside")
+        self.assertIn("warning:", self.run_cli(SETUP, "--install-hooks", self.root))
+        self.assertTrue(hook.is_symlink())
+        self.assertFalse(checker.exists())
+
+    def test_layout_conflicts_still_fail_before_hook_installation(self):
+        self.git("init", "-q")
+        self.agents.write_text("one")
+        self.claude.write_text("two")
+        self.assertIn("reconcile", self.run_cli(SETUP, "--install-hooks", self.root, status=1))
+        self.assertFalse((self.root / ".git/hooks/pre-commit").exists())
 
     def test_preview_never_changes_layout(self):
         preview = self.run_cli(SETUP, "--dry-run", self.root)

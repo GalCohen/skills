@@ -66,11 +66,7 @@ git status --short
 
 Setup also performs the shared layout migration. Stage the guidance sources and both symlinks before your first commit. Include the placeholder if setup created one. Repeat installation for each clone. Linked worktrees share the primary checkout's hooks.
 
-The installer copies [pre-commit](hooks/pre-commit) and the checker into the clone's default Git hooks directory. It leaves Git configuration alone and stops before migration if a destination conflicts or `core.hooksPath` is configured. If you already manage hooks, add the staged check below to your existing pre-commit workflow and propagate its exit status.
-
-```sh
-python3 "$HOME/skills/scripts/check_guidance.py" --staged .
-```
+The installer copies [pre-commit](hooks/pre-commit) and the checker into the clone's default Git hooks directory. If a different hook or checker already exists, or Git uses a custom `core.hooksPath`, setup preserves those files and settings. **Guidance setup still completes.** A warning prints the command to integrate manually. A successful setup exit code alone does not guarantee that the hook was installed.
 
 The checker exports the entire Git index to a temporary directory and validates that snapshot. Untracked files and unstaged edits cannot satisfy or break a staged reference. The export requires temporary space and may be slow in large repositories. Git checkout filters apply. Add `--docs-only` for a project with another layout, or `--strict` to make warnings fail too.
 
@@ -81,6 +77,31 @@ git commit --no-verify -m "Explain the exception"
 ```
 
 To uninstall, remove only the installed `pre-commit` and `check_guidance.py` files from the clone's `.git/hooks` directory. To update, review any local changes to those files, remove the installed copies and rerun setup with `--install-hooks`.
+
+#### Use an existing hook or hook manager
+
+For an existing shell hook, including Husky's pre-commit script, add the following line before its final exit. Adjust the path if your checkout is elsewhere.
+
+```sh
+python3 "$HOME/skills/scripts/check_guidance.py" --staged . || exit 1
+```
+
+For teams managing several checks, consider [pre-commit](https://pre-commit.com/#repository-local-hooks). Copy the checker into your project's scripts directory and commit it. Add this local hook to `.pre-commit-config.yaml`, merging the entry into the existing `repos` list if present.
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: check-guidance
+        name: Check staged guidance
+        language: unsupported
+        entry: python3 scripts/check_guidance.py --staged .
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+```
+
+The [language setting](https://pre-commit.com/#unsupported) uses Python from your PATH. With pre-commit 4.0–4.3, use `language: system` instead. Run `pre-commit install` once per clone if the framework is not already installed as the Git hook. Stage the files and run `pre-commit run check-guidance` to test the integration.
 
 ### Check guidance before finishing a feature
 
