@@ -27,7 +27,7 @@ Clone this repository once outside your projects. Run the remaining examples fro
 git clone https://github.com/GalCohen/skills.git "$HOME/skills"
 ```
 
-You can also copy either script into a project and invoke it from there. The final dot in each command means the current directory. Replace it with another project path to run from elsewhere.
+You can also copy either script into a project for basic setup or validation. The optional hook installer needs both scripts and the [hook templates](hooks/) in their original layout. The final dot in each command means the current directory. Replace it with another project path to run from elsewhere.
 
 ### Set up shared guidance once
 
@@ -51,6 +51,29 @@ CLAUDE.md -> AGENTS.md
 Setup requires an explicit project directory. It creates missing sources, moves a lone CLAUDE.md to AGENTS.md and can reverse an existing AGENTS.md link to CLAUDE.md. It replaces individual Claude skill aliases only when each points to the corresponding real directory under `.agents/skills`. Conflicting instructions, independent Claude skills or unexpected symlinks stop setup before migration. Reconcile the files manually and rerun the preview.
 
 Review and commit the sources and both symlinks, including the `.gitkeep` created in an empty skills directory. Rerunning setup on the same layout is safe. Setup does not validate the contents of your guidance.
+
+### Optional checks when a chat ends
+
+Run these commands from the root of a trusted Git project to add [Claude Code](hooks/claude.json) and [Codex](hooks/codex.json) hooks during setup or later. Both commands also perform the normal layout checks. The hooks require a POSIX shell and Python 3.9+ available as `python3`.
+
+```sh
+python3 "$HOME/skills/scripts/setup_guidance.py" --install-hooks --dry-run .
+python3 "$HOME/skills/scripts/setup_guidance.py" --install-hooks .
+git status --short
+```
+
+Setup copies the checker to `.agents/hooks/check_guidance.py` and adds a `SessionEnd` command to each project's settings. Review the changes before committing them. The commands run the project's copy of the checker, so teammates can use them without cloning this repository.
+
+| Client | Project settings | When the check runs |
+| --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/hooks#sessionend) | `.claude/settings.json` | On session end, including exit and `/clear`. Checks the project where the session started. The template requests 10 seconds. |
+| [Local Codex](https://developers.openai.com/codex/hooks/#sessionend) | `.codex/hooks.json` | When the main session ends. Switching chats can leave it open. Checks the Git root from the session directory. Codex limits this hook to 3 seconds. |
+
+Start a new session and review the commands in `/hooks`. Codex requires a trusted project and approval of the hook definition. Check for equivalent commands in other settings, including Codex config.toml, to avoid running twice.
+
+Session-end checks are advisory. They cannot block shutdown or ask the agent to fix a finding. Output may disappear when the client closes. Run `python3 .agents/hooks/check_guidance.py .` directly for full diagnostics, especially if the project takes longer to scan than the hook allows. Use the feature-completion instruction below or CI when you need a result before finishing work.
+
+Setup preserves existing JSON settings and skips identical commands. It refuses malformed settings, symlinked destinations and a different checker at the destination. To update, review the changes and replace the local checker with the new version. To uninstall, remove the two matching commands and their empty groups, then remove the copied checker if nothing else uses it.
 
 ### Check guidance before finishing a feature
 

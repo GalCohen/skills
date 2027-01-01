@@ -1,5 +1,7 @@
 """Exercise both CLIs on disposable projects, including migrations and failure cases."""
 
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -34,6 +36,78 @@ class GuidanceTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, status, result.stderr or result.stdout)
         return result.stdout + result.stderr
+
+    def test_install_hooks_is_optional_and_preview_is_read_only(self):
+        preview = self.run_cli(SETUP, "--install-hooks", "--dry-run", self.root)
+        for path in (".claude/settings.json", ".codex/hooks.json", ".agents/hooks/check_guidance.py"):
+            self.assertIn(path, preview)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.setup_project()
+        self.assertFalse((self.root / ".claude/settings.json").exists())
+        self.assertFalse((self.root / ".codex").exists())
+        self.assertFalse((self.root / ".agents/hooks").exists())
+
+    def test_hooks_preserve_settings_and_run_from_nested_directory(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        settings = self.root / ".claude/settings.json"
+        settings.parent.mkdir()
+        existing = {"hooks": [{"type": "command", "command": "echo existing"}]}
+        settings.write_text(json.dumps({"env": {"LANG": "C"}, "hooks": {
+            "SessionEnd": [existing], "SessionStart": [existing]}}))
+        self.run_cli(SETUP, "--install-hooks", self.root)
+        installed = self.root / ".agents/hooks/check_guidance.py"
+        self.assertEqual(installed.read_bytes(), CHECK.read_bytes())
+        config = json.loads(settings.read_text())
+        self.assertEqual(config["env"], {"LANG": "C"})
+        self.assertEqual(config["hooks"]["SessionStart"], [existing])
+        self.assertEqual(config["hooks"]["SessionEnd"][0], existing)
+        self.run_cli(SETUP, "--install-hooks", self.root)
+        nested = self.root / "nested"
+        nested.mkdir()
+        for path, count in [(settings, 2), (self.root / ".codex/hooks.json", 1)]:
+            groups = json.loads(path.read_text())["hooks"]["SessionEnd"]
+            self.assertEqual(len(groups), count)
+            handler = groups[-1]["hooks"][0]
+            self.assertEqual(handler["type"], "command")
+            if count == 1:
+                self.assertLessEqual(handler["timeout"], 3)
+            for contents, status in [("ok", 0), ("[bad](gone.md)", 1)]:
+                self.agents.write_text(contents)
+                result = subprocess.run(
+                    ["sh", "-c", handler["command"]], cwd=nested,
+                    env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root)),
+                    input='{"hook_event_name":"SessionEnd","reason":"other"}',
+                    capture_output=True, text=True, timeout=handler["timeout"])
+                self.assertEqual(result.returncode, status, result.stderr)
+                if status:
+                    self.assertIn("AGENTS.md:1:", result.stderr)
+                self.assertEqual(self.agents.read_text(), contents)
+
+    def test_hook_conflicts_abort_before_any_migration(self):
+        self.claude.write_text("original")
+        config = self.root / ".codex/hooks.json"
+        config.parent.mkdir()
+        for data in ("{", '{"hooks":[]}', '{"hooks":{"SessionEnd":{}}}', '{"a":1,"a":2}'):
+            config.write_text(data)
+            self.run_cli(SETUP, "--install-hooks", self.root, status=1)
+            self.assertEqual(config.read_text(), data)
+        config.unlink()
+        config.symlink_to(self.claude)
+        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
+        config.unlink()
+        hooks = self.root / ".agents/hooks"
+        hooks.parent.mkdir()
+        hooks.symlink_to(self.root.parent)
+        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
+        hooks.unlink()
+        hooks.mkdir()
+        checker = hooks / "check_guidance.py"
+        checker.write_text("custom")
+        self.run_cli(SETUP, "--install-hooks", self.root, status=1)
+        self.assertEqual(checker.read_text(), "custom")
+        self.assertFalse(self.agents.exists())
+        self.assertFalse((self.root / ".claude").exists())
+        self.assertEqual(self.claude.read_text(), "original")
 
     def test_preview_never_changes_layout(self):
         preview = self.run_cli(SETUP, "--dry-run", self.root)

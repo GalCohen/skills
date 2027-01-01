@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && python3 -I -B \"$root/.agents/hooks/check_guidance.py\" \"$root\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}
