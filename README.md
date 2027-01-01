@@ -48,7 +48,7 @@ CLAUDE.md -> AGENTS.md
 .claude/skills -> ../.agents/skills
 ```
 
-Setup requires an explicit project directory. It creates missing sources, moves a lone CLAUDE.md to AGENTS.md and can reverse an existing AGENTS.md link to CLAUDE.md. It replaces individual Claude skill aliases only when each points to the corresponding real directory under `.agents/skills`. Conflicting instructions, independent Claude skills or unexpected symlinks stop setup before migration. Reconcile the files manually and rerun the preview.
+Setup requires an explicit project directory. It creates missing sources, moves a lone CLAUDE.md to AGENTS.md and can reverse an existing AGENTS.md link to CLAUDE.md. It replaces individual Claude skill aliases only when each points to the corresponding real directory under `.agents/skills`. Setup keeps the original alias directory until the new link is in place and restores it if link creation fails. Conflicting instructions, independent Claude skills or unexpected symlinks stop setup before migration. Reconcile the files manually and rerun the preview.
 
 Review and commit the sources and both symlinks, including the `.gitkeep` created in an empty skills directory. Rerunning setup on the same layout is safe. Setup does not validate the contents of your guidance.
 
@@ -102,10 +102,10 @@ For teams with different local paths, commit a copy of the checker to the projec
 - **Skill structure** — Expects a SKILL.md in each immediate, non-hidden skill directory under `.agents/skills`, `.claude/skills` and the project's top-level skills directory. Checks every scanned SKILL.md for frontmatter delimiters, duplicate fields, a simple name and a nonempty description. Supports common quoted values and indented descriptions. This is a limited field check, not a full YAML parser.
 - **Skill identity** — Reports both locations for duplicate declared names across the project. Names are case-sensitive. A folder name that differs from its declared name produces a warning.
 - **Local resources** — Checks Markdown links, images and reference definitions. Relative links start at the document and leading slashes start at the project root. Targets must exist inside the project after resolving symlinks. URLs, fragments and query strings are ignored.
-- **Inline paths** — Checks dot-relative paths, paths starting with existing root directories, and paths under src, docs, scripts or tests. Numeric line and column suffixes are ignored. Within a skill, concrete paths under references, scripts and assets start at the skill directory. Inline paths tied to a user's home directory produce warnings.
+- **Inline paths** — Checks dot-relative paths, paths starting with existing root directories, and paths under src, docs, scripts or tests. Numeric line and column suffixes are ignored. Within a skill, including a standalone skill at the project root, concrete paths under references, scripts and assets start at the skill directory. Inline paths tied to a user's home directory produce warnings.
 - **File integrity** — Reports invalid UTF-8 in Markdown and broken or circular symlinks. Links to external locations produce warnings. The scan does not follow symlinks to index the same files twice.
 
-The checker scans Markdown line by line. It skips fenced code examples for path checks and recognizes fences indented up to three spaces. More deeply indented examples may be treated as prose. It skips `.claude/worktrees`, `.git`, `.hg`, `.svn`, `.venv`, `node_modules`, `__pycache__`, `vendor`, `dist`, `build` and `target`.
+The checker scans Markdown line by line. It skips fenced code examples for path checks and recognizes fences indented up to three spaces. More deeply indented examples may be treated as prose. It skips `.claude/worktrees`, `.git`, `.hg`, `.svn`, `.venv`, `node_modules`, `__pycache__`, `vendor`, `dist`, `build` and `target`. Direct, non-hidden skill folders named `build` or `dist` are still checked unless explicitly excluded.
 
 ### Customize a check
 

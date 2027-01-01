@@ -1,11 +1,13 @@
 """Exercise both CLIs on disposable projects, including migrations and failure cases."""
 
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 CHECK = Path(__file__).resolve().with_name("check_guidance.py")
 SETUP = CHECK.with_name("setup_guidance.py")
@@ -143,6 +145,35 @@ class GuidanceTests(unittest.TestCase):
         manifest.write_text("---\nname: demo\ndescription: >-\n  Demo skill\n---\n")
         self.check("--docs-only", "--strict")
 
+    def test_quoted_descriptions_distinguish_hashes_from_comments(self):
+        for value in (
+            "\"Use 'git' #1 for examples\"",
+            """'Use "git" #1 for examples' # note""",
+            r'''"Use \"git\" #1 for examples" # note''',
+            "'Use ''git'' #1 for examples' # note",
+            '"Example" # note',
+        ):
+            with self.subTest(value=value):
+                (self.root / "SKILL.md").write_text(f"---\nname: demo\ndescription: {value}\n---\n")
+                self.check("--docs-only", "--strict")
+
+    def test_skill_named_build_is_checked_unless_explicitly_excluded(self):
+        build = self.skills / "build"
+        build.mkdir(parents=True)
+        (build / "SKILL.md").write_text("missing metadata")
+        (self.root / "build").mkdir()
+        (self.root / "build/bad.md").write_text("[bad](missing)")
+        messages = self.check("--docs-only", "--strict", status=1)
+        self.assertIn(".agents/skills/build/SKILL.md:1: missing skill frontmatter", messages)
+        self.check("--docs-only", "--strict", "--exclude", ".agents/skills/build")
+
+    def test_standalone_skill_checks_resources_at_project_root(self):
+        (self.root / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Demo\n---\n`references/missing.md` `assets/missing.svg`")
+        messages = self.check("--docs-only", "--strict", status=1)
+        self.assertIn("references/missing.md", messages)
+        self.assertIn("assets/missing.svg", messages)
+
     def test_portability_warnings_become_errors_only_in_strict_mode(self):
         demo = self.root / "skills/demo"
         demo.mkdir(parents=True)
@@ -194,6 +225,37 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(self.claude.readlink(), Path("AGENTS.md"))
         self.assertEqual(self.aliases.readlink(), Path("../.agents/skills"))
         self.assertTrue((self.skills / ".gitkeep").is_file())
+
+    def test_read_only_claude_parent_preserves_aliases(self):
+        (self.skills / "demo").mkdir(parents=True)
+        (self.skills / "demo/SKILL.md").write_text("original")
+        self.aliases.mkdir(parents=True)
+        alias = self.aliases / "demo"
+        alias.symlink_to("../../.agents/skills/demo")
+        self.addCleanup(self.aliases.parent.chmod, 0o755)
+        self.aliases.parent.chmod(0o555)
+        if os.access(self.aliases.parent, os.W_OK):
+            self.skipTest("current user can write to read-only directories")
+        for options in [("--dry-run",), ()]:
+            self.run_cli(SETUP, *options, self.root, status=1)
+            self.assertEqual((alias / "SKILL.md").read_text(), "original")
+            self.assertFalse(self.agents.exists())
+
+    def test_failed_directory_link_restores_original_skill_aliases(self):
+        self.agents.write_text("keep")
+        self.claude.symlink_to("AGENTS.md")
+        (self.skills / "demo").mkdir(parents=True)
+        (self.skills / "demo/SKILL.md").write_text("original")
+        self.aliases.mkdir(parents=True)
+        alias = self.aliases / "demo"
+        alias.symlink_to("../../.agents/skills/demo")
+        install = runpy.run_path(str(SETUP))["install_skills_link"]
+        with patch.object(Path, "symlink_to", side_effect=PermissionError("denied")):
+            with self.assertRaises(PermissionError):
+                install(self.aliases, self.skills)
+        self.assertTrue(alias.is_symlink())
+        self.assertEqual((alias / "SKILL.md").read_text(), "original")
+        self.assertEqual(list(self.aliases.parent.iterdir()), [self.aliases])
 
     def test_reverse_link_and_per_skill_aliases(self):
         self.claude.write_bytes(b"original\r\n")

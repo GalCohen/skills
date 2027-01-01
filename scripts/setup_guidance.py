@@ -10,6 +10,7 @@ import os
 import sys
 import subprocess
 from pathlib import Path
+from uuid import uuid4
 
 
 def legacy_links(directory, source):
@@ -21,6 +22,26 @@ def legacy_links(directory, source):
                 or not expected.is_dir() or not link.samefile(expected)):
             raise ValueError(f"{link}: reconcile this entry with {expected} before setup")
     return links
+
+
+def install_skills_link(aliases, skills):
+    aliases.parent.mkdir(exist_ok=True)
+    backup = None
+    if aliases.exists():
+        # Keep relative per-skill links intact until their replacement exists.
+        backup = aliases.with_name(f".skills-backup-{uuid4().hex}")
+        aliases.rename(backup)
+    try:
+        aliases.symlink_to("../.agents/skills", target_is_directory=True)
+    except BaseException:
+        if backup is not None:
+            backup.rename(aliases)
+        raise
+
+    if backup is not None:
+        for link in legacy_links(backup, skills):
+            link.unlink()
+        backup.rmdir()
 
 
 def setup(root, dry_run):
@@ -48,6 +69,8 @@ def setup(root, dry_run):
         if not aliases.is_dir():
             raise ValueError(".claude/skills: expected a directory")
         links = legacy_links(aliases, skills)
+        if not os.access(aliases.parent, os.W_OK | os.X_OK):
+            raise PermissionError(f"{aliases.parent}: need permission to replace the skills directory")
 
     # Preview and apply use the same decisions, based on the initial layout.
     move = not claude.is_symlink() and claude.exists()
@@ -70,18 +93,11 @@ def setup(root, dry_run):
             skills.mkdir(parents=True, exist_ok=True)
             (skills / ".gitkeep").touch()
     if not aliases.is_symlink():
+        print("Link .claude/skills -> ../.agents/skills")
         for link in links:
             print(f"Remove verified alias {link.relative_to(root)}")
-        if aliases.exists():
-            print("Remove empty .claude/skills directory")
-        print("Link .claude/skills -> ../.agents/skills")
         if not dry_run:
-            aliases.parent.mkdir(exist_ok=True)
-            if aliases.exists():
-                for link in links:
-                    link.unlink()
-                aliases.rmdir()
-            aliases.symlink_to("../.agents/skills", target_is_directory=True)
+            install_skills_link(aliases, skills)
 
 
 def hook_plan(root):

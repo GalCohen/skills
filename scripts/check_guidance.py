@@ -50,10 +50,10 @@ def code_path(root, doc, code):
         return doc.parent / token
     if token.startswith(("references/", "scripts/", "assets/")) and not token.endswith("/"):
         for parent in doc.parents:
-            if parent == root:
-                break
             if (parent / "SKILL.md").is_file():
                 return parent / token
+            if parent == root:
+                break
     first, slash, _ = token.partition("/")
     if slash and (first in {"src", "docs", "scripts", "tests"} or (root / first).is_dir()):
         return root / token
@@ -93,6 +93,7 @@ def command_error(root, line, scripts):
 
 # Read the common frontmatter fields without depending on a YAML parser.
 FIELD = re.compile(r"([\w.-]+)\s*:(?:\s+(.*))?")
+QUOTED_COMMENT = re.compile(r"""("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')\s+#.*""")
 HOME_PATH = re.compile(r"(?:^|\s)(?:/(?:Users|home)/[^/\s]+/|[A-Za-z]:[\\/]Users[\\/])")
 
 
@@ -120,8 +121,10 @@ def skill_errors(path, lines, seen, warnings):
             yield f"{path}:{number}: duplicate frontmatter field '{current}'"
         value = (match[2] or "").strip()
         if value.startswith(("'", '"')):
-            # A hash inside a quoted description is part of its text.
-            value = re.sub(r"""(?<=['"])\s+#.*$""", "", value)
+            # Only a comment after the matching closing quote is outside the scalar.
+            comment = QUOTED_COMMENT.fullmatch(value)
+            if comment:
+                value = comment[1]
         else:
             value = re.sub(r"\s+#.*$", "", value)
         if value.startswith("#") or re.fullmatch(r"[>|][-+0-9]*", value):
@@ -216,7 +219,10 @@ def markdown_errors(root, excluded, allowed, scripts, warnings):
     collections = {root / prefix / "skills" for prefix in ("", ".agents", ".claude")}
     for folder, dirs, names in os.walk(root, onerror=fail):
         here = Path(folder)
-        dirs[:] = sorted(d for d in dirs if d not in SKIP and here / d not in excluded)
+        dirs[:] = sorted(
+            d for d in dirs if here / d not in excluded
+            and (d not in SKIP or (here in collections and not d.startswith(".")))
+        )
         if here.parent in collections and not here.name.startswith("."):
             manifest = here / "SKILL.md"
             if manifest not in excluded and not manifest.is_file():
