@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Check repository guidance and local Markdown references without executing examples."""
+"""Check agent aliases, Markdown paths and duplicate skill names.
+
+Read-only unless --setup is requested. Never executes documented commands.
+"""
 
 import argparse
 import json
@@ -133,12 +136,38 @@ def command_error(root, line, scripts):
             return None
     if tool in {"node", "bun"} and ENTRY.fullmatch(name):
         target = root / name
-        if not target.resolve().is_relative_to(root) or not target.is_file():
+        try:
+            valid = target.resolve().is_relative_to(root) and target.is_file()
+        except (OSError, RuntimeError):
+            valid = False
+        if not valid:
             return f"missing or external entry point: {name}"
     return None
 
 
-def references(root, doc, allowed, scripts):
+# Recognize simple frontmatter scalars without requiring a YAML dependency.
+SKILL_NAME = re.compile(r"""name\s*:\s+(['"]?)([\w.-]+)\1(?:\s+#.*)?\s*""")
+
+
+def check_skill_name(path, lines, seen):
+    if not lines or lines[0].lstrip("\ufeff").rstrip() != "---":
+        return
+    declaration = None
+    for number, line in enumerate(lines[1:], 2):
+        if line.rstrip() in {"---", "..."}:
+            if declaration:
+                name, location = declaration
+                if name in seen:
+                    yield f"{location}: duplicate skill name '{name}' (first at {seen[name]})"
+                else:
+                    seen[name] = location
+            return
+        match = SKILL_NAME.fullmatch(line)
+        if match:
+            declaration = match[2], f"{path}:{number}"
+
+
+def references(root, doc, allowed, scripts, skill_names):
     fence = None
     shell = False
     try:
@@ -146,6 +175,8 @@ def references(root, doc, allowed, scripts):
     except UnicodeDecodeError as error:
         yield f"{doc.relative_to(root)}: invalid UTF-8 at byte {error.start}"
         return
+    if doc.name == "SKILL.md":
+        yield from check_skill_name(doc.relative_to(root), lines, skill_names)
     for number, line in enumerate(lines, 1):
         if fence:
             if re.fullmatch(r" {0,3}" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
@@ -191,13 +222,14 @@ def markdown_errors(root, excluded, allowed, scripts):
     def fail(error):
         raise error
 
+    skill_names = {}
     for folder, dirs, names in os.walk(root, onerror=fail):
         here = Path(folder)
         dirs[:] = sorted(d for d in dirs if d not in SKIP and here / d not in excluded)
         for name in sorted(names):
             doc = here / name
             if name.lower().endswith(".md") and not doc.is_symlink() and doc not in excluded:
-                yield from references(root, doc, allowed, scripts)
+                yield from references(root, doc, allowed, scripts, skill_names)
 
 
 def main():
@@ -205,7 +237,8 @@ def main():
     parser.add_argument("project", type=Path, nargs="?", default=Path.cwd())
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--setup", action="store_true", help="create or migrate aliases before checking")
-    mode.add_argument("--docs-only", action="store_true", help="skip the agent layout check")
+    mode.add_argument("--docs-only", action="store_true",
+                      help="skip alias checks, still check Markdown and skill names")
     parser.add_argument("--exclude", action="append", default=[], metavar="PATH",
                         help="skip a project-relative Markdown file or directory (repeatable)")
     parser.add_argument("--allow-missing", action="append", default=[], metavar="PATH",

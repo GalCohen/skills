@@ -14,7 +14,7 @@ Or copy individual folders from [skills](skills/) into your project's agent skil
 
 ## Project checks
 
-The scripts live outside the skills installed by `npx skills add`. Clone this repo once and run the [guidance checker](scripts/check_guidance.py) against any project with Python 3.9+ and the standard library.
+Use the [guidance checker](scripts/check_guidance.py) to catch broken instructions after moving files, copying skills or changing how agents share project guidance. It needs only Python 3.9+ and the standard library. The scripts live outside the skills installed by `npx skills add`, so clone this repo once.
 
 ```sh
 git clone https://github.com/GalCohen/skills.git "$HOME/skills"
@@ -22,7 +22,18 @@ checker="$HOME/skills/scripts/check_guidance.py"
 python3 "$checker" --docs-only /path/to/project
 ```
 
-The checker scans Markdown for local links, images, reference definitions and concrete paths in inline code. Links resolve from the document, leading slashes from the project root, and skill references from the owning skill. In inline code, use a dot or double-dot prefix for document-relative paths, or a top-level directory name for project-relative paths. The checker also recognizes src, docs, scripts and tests even if the directory is missing. External URLs, fragments, placeholder paths in code and fenced examples are skipped. This line-based check recognizes fences with up to three leading spaces. More deeply indented examples in lists may be checked as prose.
+The project defaults to the current directory. Checks are read-only unless you pass `--setup`. The checker exits 0 on success and 1 on findings, reporting the file and line for broken references. It never runs documented commands.
+
+### What the checker covers
+
+Every mode scans Markdown, including `--docs-only`. The default mode also verifies the [shared agent layout](#share-guidance-between-agents).
+
+- **Links and images** — Checks local destinations in inline links, images and reference definitions. Relative links start at the document's directory and a leading slash starts at the project root. Targets must exist inside the project, even through symlinks. The checker ignores external URLs, query strings and fragments.
+- **Paths in inline code** — A dot or double-dot prefix makes a path document-relative. Paths starting with an existing top-level directory are project-relative. The checker also recognizes src, docs, scripts and tests even when missing. It strips trailing line and column numbers. Paths like `references/guide.md` resolve from the nearest enclosing skill directory.
+- **Duplicate skill names** — Across all scanned `SKILL.md` files, two declarations of the same name produce an error showing both locations, even if the folders differ. The comparison is case-sensitive. It reads a top-level `name` in frontmatter delimited by `---`, accepting simple names such as `name: demo` or `name: "demo"`. It does not validate YAML, require a name or infer one from the folder.
+- **Encoding** — Reports invalid UTF-8 with the byte offset and continues scanning other files.
+
+The scan is line-based. It skips fenced examples for path checks, recognizes fences indented up to three spaces and may treat deeper list examples as prose. It skips symlinked files and directories, `.claude/worktrees`, version control directories (`.git`, `.hg`, `.svn`), `.venv`, `node_modules`, `__pycache__`, `vendor`, `dist`, `build` and `target`.
 
 ### Share guidance between agents
 
@@ -40,10 +51,12 @@ CLAUDE.md      -> AGENTS.md
 
 Setup creates missing sources, preserves existing guidance when reversing the old link, and consolidates per-skill links that already point to matching real directories under `.agents/skills`. A matching canonical entry cannot itself be a symlink because it may depend on the link being removed. It stops on conflicting guidance, unexpected links or independent Claude skills. Reconcile those files in the canonical locations before retrying. Setup is repeatable. Markdown errors reported after setup leave the layout changes in place.
 
-- `--docs-only` skips the agent layout checks for projects with other conventions.
-- `--exclude PATH` skips a Markdown file or directory. The checker already skips `.claude/worktrees` and common dependency and build directories.
-- `--allow-missing PATH` permits an exact generated path. Both path options are project-relative and repeatable.
-- `--package-scripts` checks simple `npm run`, `pnpm run`, `yarn run` and `bun run` script names against the root manifest, plus direct Node and Bun entry files in inline code and shell fences. It skips commands with options before the script name, such as `npm run --silent build`. It never runs the commands.
+### Adjust the scan
+
+- `--docs-only` skips layout checks for projects with other conventions. It cannot be combined with `--setup`.
+- `--exclude PATH` omits a Markdown file or directory from the scan, including duplicate detection. Use it for intentional copies such as archived skills.
+- `--allow-missing PATH` permits one exact generated Markdown target inside the project. Both path options are project-relative and repeatable.
+- `--package-scripts` requires a root `package.json`. It checks simple `npm run`, `pnpm run`, `yarn run` and `bun run` names against its scripts, plus Node and Bun JavaScript or TypeScript entry files relative to the project root. It inspects inline code and fences labeled sh, bash, shell, zsh or console. It skips options before the script name, such as `npm run --silent build`.
 
 ### Actionable tasks for ESLint
 

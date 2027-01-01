@@ -186,6 +186,39 @@ class GuidanceTests(unittest.TestCase):
         (self.root / ".claude/guide.md").write_text("[gone](missing.md)")
         self.assertIn(".claude/guide.md:1:", self.check("--docs-only", status=1))
 
+    def test_duplicate_skill_names_report_both_locations(self):
+        self.check("--setup")
+        first = self.skills / "original"
+        second = self.root / "skills/copy"
+        first.mkdir()
+        second.mkdir(parents=True)
+        (first / "SKILL.md").write_text("---\nname: demo\n---\n")
+        (second / "SKILL.md").write_text(
+            "---\ndescription: copy\nname: 'demo' # shared\n---\n[bad](gone.md)")
+        for options in ((), ("--docs-only",)):
+            messages = self.check(*options, status=1)
+            self.assertIn("skills/copy/SKILL.md:3: duplicate skill name", messages)
+            self.assertIn("demo", messages)
+            self.assertIn(".agents/skills/original/SKILL.md:2", messages)
+            self.assertIn("gone.md", messages)
+        self.check("--exclude", "skills/copy")
+        self.check("--docs-only", "--exclude", "skills/copy/SKILL.md")
+
+    def test_skill_names_ignore_examples_nested_fields_and_aliases(self):
+        demo = self.root / "SKILL.md"
+        demo.write_text('---\nname: "demo"\n---\n')
+        (self.root / "notes.md").write_text("---\nname: demo\n---\n")
+        (self.root / "alias").symlink_to(".")
+        for folder, contents in [
+            ("nested", "---\nmetadata:\n  name: demo\n---\nname: demo"),
+            ("example", "# Example\n---\nname: demo\n---"),
+            ("incomplete", "---\nname: demo"),
+            ("vendor", "---\nname: demo\n---"),
+        ]:
+            (self.root / folder).mkdir()
+            (self.root / folder / "SKILL.md").write_text(contents)
+        self.check("--docs-only")
+
     def test_missing_skill_reference_and_generated_paths(self):
         self.check("--setup")
         demo = self.skills / "demo"
@@ -223,6 +256,14 @@ class GuidanceTests(unittest.TestCase):
         messages = self.check("--docs-only", "--package-scripts", status=1)
         for name in ("typo", "gone.ts", "missing.cjs"):
             self.assertIn(name, messages)
+
+    def test_looping_entry_point_does_not_abort_scan(self):
+        (self.root / "package.json").write_text("{}")
+        (self.root / "loop.js").symlink_to("loop.js")
+        (self.root / "README.md").write_text("`node loop.js`\n[bad](gone.md)")
+        messages = self.check("--docs-only", "--package-scripts", status=1)
+        self.assertIn("missing or external entry point: loop.js", messages)
+        self.assertIn("gone.md", messages)
 
     def test_existing_external_targets_are_rejected(self):
         (self.root.parent / "outside.md").touch()
