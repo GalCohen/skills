@@ -62,3 +62,22 @@ npx skills add https://github.com/GalCohen/skills
 - Invoke directly with `skill-drift-sweep [skill-name]` or from a scheduled maintenance routine.
 - Selects one agent skill and audits it against the current codebase in both directions: whether its claims still hold and whether its guidance matches current practice.
 - Corrects confirmed stale guidance, reports code drift or human decisions without guessing, and—where the repository workflow and access permit—creates the relevant issue and pull request.
+
+## Actionable tasks for ESLint
+
+The optional [ESLint rule](scripts/actionable-tasks.cjs) checks the task notes described in [Code Comments](skills/code-comments/SKILL.md). Lowercase `todo` and `fixme` count only when immediately followed by `:` or `(`. Give each TODO or FIXME an issue number (`#123`), an owner immediately after the marker (`TODO(@name)`) or a removal condition (`remove when …`) on the same line.
+
+For ESLint 9+, copy the rule beside your flat config and register it as a local plugin.
+
+```js
+import actionableTasks from "./actionable-tasks.cjs";
+
+export default [
+  {
+    plugins: { local: { rules: { "actionable-tasks": actionableTasks } } },
+    rules: { "local/actionable-tasks": "error" },
+  },
+];
+```
+
+Run `node scripts/actionable-tasks.test.cjs` from this checkout with ESLint 9+ available to Node to test the rule.
