@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test Writing"
+  short_description: "Write, maintain, and review deterministic tests"
+  default_prompt: "Use $test-writing to recommend best practices for writing and maintaining robust, consistent, reliable tests."
