@@ -3,7 +3,7 @@ name: implementation-complete
 description: Mandatory final check for software implementation tasks. Invoke before declaring code complete, validated, ready for review, or ready for the next phase. Skip research, diagnosis, planning, and reviews that make no changes.
 license: Internal
 metadata:
-  version: "2.2"
+  version: "2.3"
   category: quality
 ---
 
@@ -21,7 +21,7 @@ Read the repository's guidance and CI configuration to identify the applicable c
 
 ## 2. Review once
 
-Skip review for trivial changes, when the user declines it, or when the current implementation has already been reviewed. Use the conversation or handoff to establish review history. Count a prior `code-review-changes` run as complete once both reports were read and triaged. Never infer review from leftover files or a clean working tree.
+Skip review for trivial changes, when the user declines it, or when the current implementation has already been reviewed. Use the conversation or handoff to establish review history. Count a prior `code-review-changes` run as complete once all required reports were read and triaged. Never infer review from leftover files or a clean working tree.
 
 If nontrivial uncommitted changes still need review, run `code-review-changes` through triage and accepted fixes. For unreviewed commits, use the project's committed-range or PR review workflow. If required review is unavailable, report the gap.
 
